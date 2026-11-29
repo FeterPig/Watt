@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    VGN V98 PRO 2.4G 键盘插件（net48 classlib，不依赖 NuGet）。
+    协议依据：仓库根目录《键盘-VGN-V98PRO-链接规格.md》。
+
+    构建（在仓库根目录执行）：
+      dotnet build plugins\Watt.Plugin.VgnV98Pro\Watt.Plugin.VgnV98Pro.csproj -c Release
+    产物：plugins\Watt.Plugin.VgnV98Pro\bin\Release\net48\Watt.Plugin.VgnV98Pro.dll
+    部署：复制到 %LOCALAPPDATA%\Watt\plugins\ 后重启 Watt。
+
+    Private=false：输出目录不复制 Contracts / Support，运行时用 Watt 自己那份。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>Watt.Plugin.VgnV98Pro</AssemblyName>
+    <RootNamespace>Watt.Plugins.Vgn</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>1.0.0</Version>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Watt.Plugin.Contracts\Watt.Plugin.Contracts.csproj" Private="false" />
+    <ProjectReference Include="..\..\src\Watt.Plugin.Support\Watt.Plugin.Support.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>
