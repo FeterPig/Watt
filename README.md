@@ -168,6 +168,7 @@ Version:
 - `src/Watt.Setup`（安装/卸载程序）；
 - `src/Watt.Plugin.Contracts`、`src/Watt.Plugin.Support`（插件 SDK）；
 - `src/Watt.Plugins.*`（内置插件）；
+- `plugins/*`（随发行版附带的设备插件，每个子目录一个同名工程）；
 - 把完整发行版汇总到带版本号的目录，并生成 zip：
 
 ```
@@ -182,7 +183,9 @@ dist\Watt-2.3.0-win-x64\
    ├─ Watt.Plugin.Support.dll
    └─ plugins\
       ├─ Watt.Plugins.Windows.dll
-      └─ Watt.Plugins.BleGatt.dll
+      ├─ Watt.Plugins.BleGatt.dll
+      ├─ Watt.Plugin.IncottG24.dll
+      └─ Watt.Plugin.VgnV98Pro.dll
 ```
 
 构建完成后双击 `dist\Watt-2.3.0-win-x64\Watt.Setup.exe`，选择「1. 安装」：

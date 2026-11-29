@@ -589,6 +589,19 @@ dotnet build .\sdk\sample\Watt.Plugin.Sample\Watt.Plugin.Sample.csproj -c Releas
 
 优先级数字越小越强。第三方插件建议 ≥ 60；示例插件用 999。
 
+### 12.1 随发行版附带的设备插件
+
+仓库 `plugins/` 下的工程不是通用来源，而是针对具体设备的厂商协议插件。`build.cmd` 会构建每个
+`plugins\<名称>\<名称>.csproj`，并把 DLL 和内置插件一起放进发行版的 `app\plugins\`，安装后位于
+`<安装目录>\plugins`。没有对应设备时它们返回 `Absent()`，不显示任何行。
+
+| 插件 Id | 源工程 | Priority | 超时 | WritesToDevice | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `incott-g24` | `plugins/Watt.Plugin.IncottG24` | 60 | 4000 ms | `true` | Incott G24 / G23 鼠标（接收器或 USB）：电量；面板组件“回报率” |
+| `vgn-v98pro-2g4` | `plugins/Watt.Plugin.VgnV98Pro` | 60 | 4000 ms | `true` | VGN V98 PRO 2.4G 键盘：电量；面板组件“灯光”开关和“灯效”下拉 |
+
+协议来源、发出的帧和已知限制写在各插件主类的文档注释里。
+
 ---
 
 ## 13. 排错清单
