@@ -1,8 +1,8 @@
 # Watt 插件开发指南
 
-适用版本：Watt 2.3.0，插件契约 `Watt.Plugin.Contracts` 1.0（net48）。
+适用版本：Watt 2.4.0，插件契约 `Watt.Plugin.Contracts` 1.1（net48）。面板组件（第 14 节）是 1.1 新增的，其余内容对 1.0 同样成立。
 
-Watt 的所有电量来源都是插件：内置插件与第三方插件使用同一套公共契约，从同一批目录加载，由同一个宿主并行调度。你写一个插件，就等于给 Watt 增加一种新的“读取外设电量”的方法。
+Watt 的所有电量来源都是插件：内置插件与第三方插件使用同一套公共契约，从同一批目录加载，由同一个宿主并行调度。你写一个插件，就等于给 Watt 增加一种新的“读取外设电量”的方法。插件还可以向面板申请添加组件（开关、下拉、滑块、按钮、文本），用来查看和修改外设的配置。
 
 ## 目录
 
@@ -19,8 +19,9 @@ Watt 的所有电量来源都是插件：内置插件与第三方插件使用同
 11. [ABI 与版本兼容](#11-abi-与版本兼容)
 12. [内置插件](#12-内置插件)
 13. [排错清单](#13-排错清单)
-14. [当前契约限制](#14-当前契约限制)
-15. [参考](#15-参考)
+14. [面板组件](#14-面板组件)
+15. [当前契约限制](#15-当前契约限制)
+16. [参考](#16-参考)
 
 ---
 
@@ -30,6 +31,7 @@ Watt 的所有电量来源都是插件：内置插件与第三方插件使用同
 Watt.exe（宿主）
 ├─ PluginHost          发现/加载插件 DLL，创建 IPluginContext
 ├─ BatteryService      每 60 秒并行调用所有插件，处理超时与缓存
+├─ PanelComponentService  插件面板组件：注册、收发数据、命令后的延迟刷新
 ├─ LastKnownStore      %LOCALAPPDATA%\Watt\last-known.json
 ├─ UI/Tray             悬浮窗、托盘图标、主题
 ├─ Watt.Plugin.Contracts.dll（公共契约，插件引用）
@@ -534,9 +536,17 @@ dotnet build .\sdk\sample\Watt.Plugin.Sample\Watt.Plugin.Sample.csproj -c Releas
   "plugins": [ { "id": "sample-demo", "version": "1.0.0", "priority": 999,
                  "timeoutMs": 3000, "writes": false, "assembly": "..." } ],
   "pluginIssues": [],
+  "components": [
+    { "plugin": "sample-demo", "id": "backlight", "device": "sample:keyboard-1",
+      "kind": "Toggle", "label": "背光", "value": "true", "text": null,
+      "enabled": true, "visible": true }
+  ],
   "elapsedMs": 120
 }
 ```
+
+`components` 是插件注册的面板组件和第一次读取到的状态（见第 14 节）；`visible: false`
+表示组件已注册，但插件还没有报告过状态。
 
 ### 10.3 `--diagnose` 报告
 
@@ -558,7 +568,8 @@ dotnet build .\sdk\sample\Watt.Plugin.Sample\Watt.Plugin.Sample.csproj -c Releas
 
 ## 11. ABI 与版本兼容
 
-- 契约程序集：`Watt.Plugin.Contracts`，当前 1.0.0，未强命名，目标 net48；
+- 契约程序集：`Watt.Plugin.Contracts`，当前 1.1.0，未强命名，目标 net48；
+- 1.1 只新增了面板组件相关类型（`IPanelComponentPlugin` 等），没有改动 1.0 的任何成员；为 1.0 编译的插件无需重新编译。实现了 `IPanelComponentPlugin` 的插件需要 Watt 2.4.0 及以上，在更旧的 Watt 上会因 `TypeLoadException` 加载失败；
 - 插件在进程内通过程序集加载，无跨进程 ABI、无版本协商；
 - `1.x` 内契约只做增量修改，不破坏已有成员；为 1.x 编译的插件可在后续 1.x Watt 上运行；
 - 如果插件使用了更新版本才有的 API，在旧 Watt 上可能加载失败或运行时抛
@@ -593,29 +604,157 @@ dotnet build .\sdk\sample\Watt.Plugin.Sample\Watt.Plugin.Sample.csproj -c Releas
 
 ---
 
-## 14. 当前契约限制
+## 14. 面板组件
+
+从 Watt 2.4.0（契约 1.1）起，插件可以向面板**申请添加组件**。组件是声明式的：插件描述“要一个什么控件”，宿主负责绘制、主题和线程；插件不接触 WPF，也不需要引用任何 UI 程序集。
+
+每个组件有一条**双向数据通道**，数据都是字符串，含义由插件自己定义：
+
+| 方向 | 方法 | 什么时候 |
+| --- | --- | --- |
+| 宿主 → 插件：“现在该显示什么？” | `ReadAsync` | 宿主每次刷新结束时（60 秒定时、打开面板、手动刷新、命令后的延迟刷新） |
+| 用户 → 插件：“用户把它改成了 data” | `WriteAsync` | 用户操作控件时；返回后宿主等 `RefreshDelayMs` 再自动刷新一次 |
+| 插件 → 宿主：“立刻显示这个” | `handle.Publish` | 插件自己决定（可选） |
+
+### 14.1 接入
+
+插件类在 `IBatteryPlugin` 之外再实现 `IPanelComponentPlugin`：
+
+```csharp
+public sealed class MyPlugin : BatteryPluginBase, IPanelComponentPlugin
+{
+    public void AttachPanel(IPanelHost panel, IPluginContext context)
+    {
+        panel.Register(
+            new PanelComponent
+            {
+                Id = "polling-rate",              // 插件内唯一、稳定
+                DeviceId = "vendor:320f:5088",    // 画在这台设备那一行下面
+                Label = "回报率",
+                Kind = PanelComponentKind.Select,
+                Options = new[]
+                {
+                    new PanelOption("0", "1000 Hz"),
+                    new PanelOption("1", "500 Hz")
+                },
+                RefreshDelayMs = 1500             // 命令发出 1.5 秒后自动刷新
+            },
+            PanelChannel.Create(
+                async (request, token) =>         // 宿主 -> 插件：读当前值
+                    new PanelComponentState(await ReadRateFromDeviceAsync(token)),
+                async (request, data, token) =>   // 用户 -> 插件：写新值
+                {
+                    return await WriteRateToDeviceAsync(data, token)
+                        ? PanelCommandResult.Ok()
+                        : PanelCommandResult.Fail("设备未响应");
+                }));
+    }
+}
+```
+
+- `AttachPanel` 在插件加载后调用**一次**，必须很快返回，不要在里面访问设备；
+- `IPanelHost` 是线程安全的，可以保存下来，之后随时注册或移除组件（例如接收器插上后才添加）；
+- 同一个 `Id` 再次 `Register` 会替换旧组件（改 `Options`、`Label` 时用），界面上的值保留到下一次读取；
+- 也可以自己实现 `IPanelComponentChannel`，`PanelChannel.Create` 只是两个委托的包装；其中任意一个可以传 `null`（只读或只写）。
+
+完整可运行的例子见 [`sdk/sample/Watt.Plugin.Sample/SamplePlugin.cs`](../sdk/sample/Watt.Plugin.Sample/SamplePlugin.cs)，五种组件各有一个。
+
+### 14.2 组件类型与数据格式
+
+| `Kind` | 外观 | `State.Value`（读） | `WriteAsync` 的 `data`（写） | `State.Text` |
+| --- | --- | --- | --- | --- |
+| `Text` | 右侧只读文字 | 任意文本 | 不会调用 | 有则优先显示 |
+| `Toggle` | 开关 | `"true"` / `"false"` | `"true"` / `"false"` | 不使用 |
+| `Select` | 下拉菜单 | 某个 `PanelOption.Value` | 用户选中的 `PanelOption.Value` | 有则代替选项的 `Label` 显示 |
+| `Slider` | 滑块 + 数值 | 整数文本，如 `"3"` | 整数文本（已按 `Minimum`/`Maximum`/`Step` 取整） | 有则代替数字显示，如 `"3 档"` |
+| `Button` | 按钮 | 任意文本（自定义数据） | 组件当前的 `State.Value` 原样送回 | 按钮文字，默认“执行” |
+
+`PanelData` 提供 `FromBoolean` / `ToBoolean` / `FromInt32` / `ToInt32`，读写两边都用它就不会写错格式。**不要相信 `data`**：写入设备前自己校验范围，非法值返回 `PanelCommandResult.Fail(...)`。
+
+`PanelComponentState` 另有两个开关：`Enabled = false` 把控件置灰（设备休眠时），`Visible = false` 隐藏这一行但不注销组件。
+
+### 14.3 显示位置
+
+- `DeviceId` 等于某台设备的 `PeripheralDevice.Id`：组件画在这台设备那一行的下面；这一行不显示时（设备不在线、被用户从面板移除）组件也不显示；
+- `DeviceId` 为空：画在设备列表下方的独立区域，适合与具体设备无关的设置；
+- 同一插件的组件按 `Order` 从小到大排列，相同则按注册先后；不同插件之间按插件 `Priority`；
+- 组件在**第一次读到状态之前不显示**，不会闪出一个空控件。
+
+> `DeviceId` 匹配的是面板上**最终显示的那一行**的 Id。如果你的设备同时被另一个优先级更高的插件观察到并合并（见 6.5），那一行用的是对方的 Id，你的组件就匹配不上。只有你的插件能读到的设备（2.4G 接收器等）不存在这个问题。
+
+### 14.4 什么时候读（随主程序更新）
+
+组件没有自己的定时器。宿主的每一次刷新——60 秒定时扫描、打开面板、手动刷新按钮、命令后的延迟刷新——都是先并行执行所有插件的 `ReadAsync`（电量），结束后再读取每个组件的 `ReadAsync`。因此组件的值总是和设备列表**同一轮**更新。
+
+- 宿主在后台线程调用，**同一个插件的组件读写不会并发**：一个接一个，读和写之间也互斥；不同插件之间并行；
+- 宿主不保证组件读写与你自己的电量 `ReadAsync` 互斥（用户的命令可能正好落在一轮扫描中间）。如果两者访问同一个 HID 句柄，请在插件内部自己加锁；
+- 返回 `null` 表示“保持上一次的状态”；第一次就返回 `null` 时，组件以默认状态（可见、可用、无值）显示；
+- 单次读取预算 **3 秒**，超时或抛异常时保留上一次的状态并记录日志，不影响其他组件。
+
+需要立刻更新而不等下一轮刷新时（例如收到设备主动上报），用 `Register` 返回的句柄：
+
+```csharp
+var handle = panel.Register(component, channel);
+handle.Publish(new PanelComponentState("true"));   // 插件 -> 宿主，立即显示
+handle.RequestRefresh(500);                        // 500 ms 后让宿主整体刷新一次
+handle.Remove();                                   // 从面板移除
+```
+
+### 14.5 命令与延迟自动刷新
+
+用户操作控件后：
+
+1. 界面**立刻**显示用户设的值（开关、下拉、滑块），不等设备；
+2. 宿主在后台线程调用 `WriteAsync(request, data, token)`，预算 **5 秒**；
+3. 根据返回值：
+   - `PanelCommandResult.Ok()`：保留用户设的值；
+   - `PanelCommandResult.Ok(state)`：改为显示 `state`（设备实际应用的值与请求不同时用）；
+   - `PanelCommandResult.Fail(message)`、超时或抛异常：**恢复原值**，并在面板标题栏短暂显示 `message`（为空则显示“操作失败”）；
+4. 等待 `RefreshDelayMs` 毫秒后，宿主**自动刷新一次**。这是一轮完整的宿主刷新（电量 + 所有组件），并且保证在命令之后才开始，不会复用一轮更早开始的扫描。失败的命令同样会触发，用来确认设备的真实状态。
+
+`RefreshDelayMs`：
+
+- 默认 1000，范围 0–30000；按设备“写入后多久读回才稳定”来设；
+- `PanelComponent.NoAutoRefresh`（-1）关闭自动刷新；
+- 单次命令可以用 `PanelCommandResult.RefreshDelayMs` 覆盖；
+- 连续多个命令（拖动滑块、连点几个开关）**共用一次刷新**，在其中最晚的那个时间点执行。
+
+滑块在用户停止拖动约 350 ms 后才发送一次命令，拖动过程中不会连续写设备。
+
+向设备写配置的插件应把 `WritesToDevice` 设为 `true`。
+
+### 14.6 验证
+
+- `--selftest <file.json>` 的 `components` 数组列出每个组件的类型、所属设备和第一次读到的值，不需要打开界面就能确认注册和读取是否正常；
+- 日志里组件相关的行以 `component <插件Id>/<组件Id>` 开头（读取超时、命令失败），`AttachPanel` 抛异常记为 `plugin <Id> AttachPanel threw`；
+- 自动化测试见 `tests/Watt.Tests/PanelComponentTests.cs`。
+
+---
+
+## 15. 当前契约限制
 
 1. `IPluginContext` 不暴露宿主/契约版本，插件无法运行时判断 ABI；
 2. 没有 Dispose/卸载回调，插件实例活到进程退出；没有热重载；
-3. 无法感知“用户刚打开面板”/force 刷新；
+3. 无法感知“用户刚打开面板”/force 刷新；面板组件的读取也区分不出是哪一种刷新；
 4. 插件之间无法协调“谁覆盖了哪些设备”（旧的 GATT covered-device 机制已不存在）；
 5. `IPluginLogger.Error` 不记录堆栈；日志直写文件，无限流；
 6. 同 Id 覆盖时被覆盖的实例也会被构造；同 Id 共用 DataDirectory；
 7. 按名称合并仍可能误合并两台同名且**都缺少地址**的设备；两台都有真实 MAC 的设备不会仅因名称相同而合并；
 8. 只有 `null` 电量且无缓存的设备不会显示（不支持“电量未知”占位）；
 9. 超时不会终止插件线程；
-10. `Absent()` 是插件级语义，不能表达“某台设备暂时不在”。
+10. `Absent()` 是插件级语义，不能表达“某台设备暂时不在”；
+11. 面板组件只有五种固定类型，不能自绘；组件的 `DeviceId` 按面板上最终显示的设备 Id 匹配，被其他插件合并走的设备匹配不上（见 14.3）。
 
 ---
 
-## 15. 参考
+## 16. 参考
 
 - [README.md](../README.md) — 项目概览与安装
 - [supported-devices.md](supported-devices.md) — 默认数据源与休眠行为
 - [install.md](install.md) — 构建/安装/卸载细节
 - [battery-research.md](battery-research.md) — Windows AEP / BLE GATT / HFP 调研笔记
 - 示例工程：[`sdk/sample/Watt.Plugin.Sample/`](../sdk/sample/Watt.Plugin.Sample/)
-- 契约源码：[`src/Watt.Plugin.Contracts/`](../src/Watt.Plugin.Contracts/)
+- 契约源码：[`src/Watt.Plugin.Contracts/`](../src/Watt.Plugin.Contracts/)（面板组件在 `PanelComponents.cs`）
 - 工具库源码：[`src/Watt.Plugin.Support/`](../src/Watt.Plugin.Support/)
 - 开发资料：[`sdk/README.md`](../sdk/README.md)、[`sdk/AI-PROMPT.md`](../sdk/AI-PROMPT.md)、[`sdk/capture-template.md`](../sdk/capture-template.md)、[`sdk/ACCEPTANCE.md`](../sdk/ACCEPTANCE.md)
 

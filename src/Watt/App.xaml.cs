@@ -32,6 +32,7 @@ namespace Watt
         private FloatingWindow _window;
         private PanelView _panel;
         private BatteryService _battery;
+        private PanelComponentService _components;
         private DevicePreferences _devicePreferences;
         private PluginHost _pluginHost;
         private DispatcherTimer _refreshTimer;
@@ -217,6 +218,7 @@ namespace Watt
             _panel.RefreshRequested += OnManualRefreshRequested;
             _panel.DeviceRenameRequested += OnDeviceRenameRequested;
             _panel.DeviceDeleteRequested += OnDeviceDeleteRequested;
+            _panel.ComponentCommandRequested += OnComponentCommandRequested;
             _panel.EditModeChanged += delegate
             {
                 if (_panel != null && !_panel.IsEditing) UpdateBatterySnapshot();
@@ -252,8 +254,20 @@ namespace Watt
             Trace("battery plugins loaded: " + _pluginHost.Plugins.Count +
                   ", issues: " + _pluginHost.Issues.Count);
 
-            _battery = new BatteryService(_pluginHost.Plugins, Trace);
+            // Plugin panel components: plugins register them in AttachPanel, the battery service
+            // re-reads them at the end of every scan, and a command is followed by one delayed
+            // host refresh (a full scan that starts after the command, never a shared older one).
+            _components = new PanelComponentService(_pluginHost.Plugins, Trace);
+            _components.Changed += delegate { Dispatcher.BeginInvoke(new Action(UpdateComponentSnapshot)); };
+
+            _battery = new BatteryService(_pluginHost.Plugins, Trace, _components);
             _battery.Changed += delegate { Dispatcher.BeginInvoke(new Action(UpdateBatterySnapshot)); };
+            _components.RefreshHandler = delegate
+            {
+                var battery = _battery;
+                return battery == null ? Task.FromResult(0) : battery.RefreshAfterCurrentAsync();
+            };
+            _components.Attach();
             _battery.Start();
 
             _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
@@ -501,6 +515,43 @@ namespace Watt
             if (_tray != null) _tray.UpdateDeviceState(_battery.Devices.Count, _battery.IsScanning);
         }
 
+        private void UpdateComponentSnapshot()
+        {
+            if (_window == null || _components == null) return;
+            _window.UpdateComponents(_components.Components);
+        }
+
+        /// <summary>
+        /// The user operated a plugin component. The command runs on a background thread; the
+        /// component service shows the new value at once, rolls it back if the plugin reports a
+        /// failure, and schedules the delayed refresh that confirms what the device applied.
+        /// </summary>
+        private async void OnComponentCommandRequested(object sender, ComponentCommandEventArgs e)
+        {
+            var components = _components;
+            if (components == null || e == null) return;
+
+            try
+            {
+                var result = await components.SendAsync(e.Key, e.Data).ConfigureAwait(true);
+
+                // Re-apply the host's view even when nothing changed there, so a control the
+                // user flipped goes back when the command was rejected before it was sent.
+                UpdateComponentSnapshot();
+
+                if (result != null && !result.Success)
+                {
+                    if (_panel != null)
+                        _panel.ShowNotice(string.IsNullOrWhiteSpace(result.Message) ? "操作失败" : result.Message);
+                    Trace("component command failed: " + e.Key + " -> " + (result.Message ?? "(no message)"));
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace("component command failed " + e.Key + ": " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
         private void OnDeviceRenameRequested(object sender, DeviceActionEventArgs e)
         {
             if (_devicePreferences == null) return;
@@ -664,6 +715,11 @@ namespace Watt
                 {
                     _battery.Dispose();
                     _battery = null;
+                }
+                if (_components != null)
+                {
+                    _components.Dispose();
+                    _components = null;
                 }
                 if (_tray != null)
                 {

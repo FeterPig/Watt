@@ -79,6 +79,100 @@ namespace Watt.Tests
         }
     }
 
+    /// <summary>A plugin that also asks the host for panel components.</summary>
+    internal sealed class FakePanelPlugin : BatteryPluginBase, IPanelComponentPlugin
+    {
+        private readonly string _id;
+
+        internal FakePanelPlugin(string id, int priority = 100)
+        {
+            _id = id;
+            Priority = priority;
+        }
+
+        public override string Id
+        {
+            get { return _id; }
+        }
+
+        public override int Priority { get; }
+
+        /// <summary>The panel the host handed over in AttachPanel.</summary>
+        internal IPanelHost Panel { get; private set; }
+
+        internal Action<IPanelHost> OnAttach { get; set; }
+
+        internal Func<CancellationToken, Task<PluginReadResult>> Handler { get; set; }
+
+        public void AttachPanel(IPanelHost panel, IPluginContext context)
+        {
+            Panel = panel;
+            var attach = OnAttach;
+            if (attach != null) attach(panel);
+        }
+
+        public override Task<PluginReadResult> ReadAsync(IPluginContext context, CancellationToken cancellationToken)
+        {
+            var handler = Handler;
+            if (handler == null) return Task.FromResult(PluginReadResult.Empty());
+            return handler(cancellationToken);
+        }
+
+        internal LoadedPlugin Loaded()
+        {
+            return new LoadedPlugin
+            {
+                Plugin = this,
+                Context = new FakeContext(TestEnv.DataRoot),
+                AssemblyPath = "fake://" + _id
+            };
+        }
+    }
+
+    /// <summary>Records what the host reads from and writes to one component.</summary>
+    internal sealed class FakeChannel : IPanelComponentChannel
+    {
+        private readonly object _sync = new object();
+        private readonly List<string> _writes = new List<string>();
+        private int _reads;
+
+        /// <summary>Returned by every read (null = "keep the previous state").</summary>
+        internal PanelComponentState State { get; set; }
+
+        internal Func<PanelComponentState> ReadHandler { get; set; }
+
+        internal Func<string, PanelCommandResult> WriteHandler { get; set; }
+
+        internal int Reads
+        {
+            get { return Volatile.Read(ref _reads); }
+        }
+
+        internal List<string> Writes
+        {
+            get
+            {
+                lock (_sync) return new List<string>(_writes);
+            }
+        }
+
+        public Task<PanelComponentState> ReadAsync(PanelComponentRequest request,
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _reads);
+            var handler = ReadHandler;
+            return Task.FromResult(handler != null ? handler() : State);
+        }
+
+        public Task<PanelCommandResult> WriteAsync(PanelComponentRequest request, string data,
+            CancellationToken cancellationToken)
+        {
+            lock (_sync) _writes.Add(data);
+            var handler = WriteHandler;
+            return Task.FromResult(handler != null ? handler(data) : PanelCommandResult.Ok());
+        }
+    }
+
     internal static class Devices
     {
         internal static PeripheralDevice Device(string id, string name, DeviceKind kind, int? percent,

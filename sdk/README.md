@@ -109,6 +109,17 @@ Watt 升级导致契约版本变化时，重新用新版安装目录的 DLL 编�
 - 不引用 NuGet 外部包；
 - 插件是进程内代码，没有沙箱。
 
+## 面板组件（可选）
+
+插件除了报告电量，还可以向面板申请添加开关、下拉、滑块、按钮和只读文本，用来查看和修改外设配置：
+插件类再实现 `IPanelComponentPlugin`，在 `AttachPanel` 里 `panel.Register(组件, 数据通道)`。
+
+- 宿主每次刷新结束时调用通道的 `ReadAsync` 取当前值，所以组件随主程序一起更新；
+- 用户操作控件时调用 `WriteAsync(data)`；返回后宿主等待 `RefreshDelayMs`（默认 1000 ms）再自动刷新一次；
+- 写设备的插件把 `WritesToDevice` 设为 `true`，并自己校验 `data`。
+
+示例里五种组件各有一个；完整说明见 [docs/plugins.md 第 14 节](../docs/plugins.md#14-面板组件)。
+
 ## 调试
 
 - `--plugins <txt>`：搜索目录、已加载插件、元数据、加载错误；
@@ -120,5 +131,5 @@ Watt 升级导致契约版本变化时，重新用新版安装目录的 DLL 编�
 
 ## 契约版本
 
-当前 Watt 2.3.0，插件契约 1.0。`Watt.Plugin.Contracts` 的公开 API 变化会提升契约版本；
+当前 Watt 2.4.0，插件契约 1.1（1.1 新增面板组件，未改动 1.0 的成员）。`Watt.Plugin.Contracts` 的公开 API 变化会提升契约版本；
 插件应使用与目标 Watt 版本匹配的 Contracts/Support DLL 编译。

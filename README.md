@@ -1,6 +1,6 @@
 # Watt — 外设电量悬浮窗
 
-当前版本：**2.3.0**
+当前版本：**2.4.0**
 
 Windows 11 托盘小工具：左键点击托盘图标，在屏幕右下角弹出一块干净的悬浮窗，显示当前已连接外设（键盘、鼠标、蓝牙耳机等）的电量。开机自启，常驻托盘，不占任务栏。
 
@@ -15,6 +15,7 @@ Windows 11 托盘小工具：左键点击托盘图标，在屏幕右下角弹出
 - **设备管理**：左上角铅笔按钮进入改名模式，设备名变成可编辑文本框，回车或失焦保存；每行末尾的叉号可把该设备从面板移除。改名和隐藏都会持久化到 `%LOCALAPPDATA%\Watt\devices.json`，重启后仍生效。误删的设备可从托盘右键菜单的 `恢复已隐藏设备` 找回。
 - **BLE 计数保护**：部分蓝牙设备把 Battery Level 特征实现成“每次读取 +1”的计数器（已确认 EWEADN X23 Pro）；BLE 插件会识别连续递增，对这类设备优先读取 Windows GATT 缓存（与系统设置页一致），缓存不可用时再回退并用识别前的基线兜底。状态文件为 `%LOCALAPPDATA%\Watt\ble-battery-guard.txt`，删除后可重新学习。
 - **插件化电量来源**：每种读取方式都是独立插件 DLL，宿主并行调度、统一缓存与合并；默认内置 Windows 标准蓝牙与 BLE GATT 两种来源。未适配设备可按 [插件开发文档](docs/plugins.md) 写一个 DLL 放入 `plugins` 或 `%LOCALAPPDATA%\Watt\plugins`，无需改主程序。
+- **插件面板组件**：插件可以在面板里添加开关、下拉、滑块、按钮和只读文本，用来查看和修改外设配置（回报率、灯效等）。组件随每次刷新一起更新；操作后界面立刻响应，并在插件指定的延迟后自动刷新一次以确认设备的真实状态。见 [插件开发文档第 14 节](docs/plugins.md#14-面板组件)。
 - **休眠保留**：外设休眠、暂时不响应或蓝牙耳机断开时，悬浮窗保留最后一次读到的电量并继续显示该设备；设备被拔除/取消配对后才移除；应用重启也会从本地缓存恢复。
 - **系统原生观感**：图标使用 Windows 11 自带的 Segoe Fluent Icons 线性图标；托盘图标为自绘黑色线稿（深色任务栏自动切换白色），透明背景。
 - **跟随主题**：悬浮窗与托盘图标自动跟随系统浅色/深色模式。
@@ -196,7 +197,7 @@ Watt.Setup.exe
 
 完整契约、生命周期、缓存语义和排错方式见 **[docs/plugins.md](docs/plugins.md)**。
 
-- 示例插件：[sdk/sample/Watt.Plugin.Sample/](sdk/sample/Watt.Plugin.Sample/)（返回一台虚拟的 42% 键盘，用于验证加载链路）；
+- 示例插件：[sdk/sample/Watt.Plugin.Sample/](sdk/sample/Watt.Plugin.Sample/)（返回一台虚拟的 42% 键盘，并在它下面添加五种面板组件，用于验证加载链路和组件收发）；
 - 插件开发资料：[sdk/README.md](sdk/README.md)、[sdk/AI-PROMPT.md](sdk/AI-PROMPT.md)、[sdk/capture-template.md](sdk/capture-template.md)、[sdk/ACCEPTANCE.md](sdk/ACCEPTANCE.md)；
 - 契约源码：`src/Watt.Plugin.Contracts/`；HID/WinRT 辅助：`src/Watt.Plugin.Support/`。
 
