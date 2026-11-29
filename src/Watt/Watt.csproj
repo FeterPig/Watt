@@ -10,8 +10,8 @@
     <RootNamespace>Watt</RootNamespace>
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>2.3.0</Version>
-    <FileVersion>2.3.0.0</FileVersion>
+    <Version>2.3.2</Version>
+    <FileVersion>2.3.2.0</FileVersion>
     <Company>Watt</Company>
     <Product>Watt</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -54,6 +54,16 @@
   <ItemGroup Condition="Exists('..\..\assets\tray-dark.ico')">
     <EmbeddedResource Include="..\..\assets\tray-dark.ico">
       <LogicalName>Watt.Assets.tray-dark.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('..\..\assets\tray-error-light.ico')">
+    <EmbeddedResource Include="..\..\assets\tray-error-light.ico">
+      <LogicalName>Watt.Assets.tray-error-light.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('..\..\assets\tray-error-dark.ico')">
+    <EmbeddedResource Include="..\..\assets\tray-error-dark.ico">
+      <LogicalName>Watt.Assets.tray-error-dark.ico</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup Condition="Exists('..\..\assets\Watt.ico')">

@@ -15,9 +15,21 @@ namespace Watt.Tray
     {
         public static Icon LoadTrayIcon(bool darkTaskbar)
         {
-            var icon = LoadEmbedded(darkTaskbar ? "Watt.Assets.tray-dark.ico" : "Watt.Assets.tray-light.ico");
+            return LoadTrayIcon(darkTaskbar, false);
+        }
+
+        /// <summary>
+        /// Loads the tray icon for the given taskbar theme. <paramref name="noDevices"/> selects
+        /// the "no device" mark (battery outline with a cross) shown while nothing is connected.
+        /// </summary>
+        public static Icon LoadTrayIcon(bool darkTaskbar, bool noDevices)
+        {
+            var name = noDevices
+                ? (darkTaskbar ? "Watt.Assets.tray-error-dark.ico" : "Watt.Assets.tray-error-light.ico")
+                : (darkTaskbar ? "Watt.Assets.tray-dark.ico" : "Watt.Assets.tray-light.ico");
+            var icon = LoadEmbedded(name);
             if (icon != null) return icon;
-            return DrawFallback(darkTaskbar ? Color.White : Color.Black);
+            return DrawFallback(darkTaskbar ? Color.White : Color.Black, noDevices);
         }
 
         public static Icon LoadAppIcon()
@@ -42,7 +54,7 @@ namespace Watt.Tray
             }
         }
 
-        private static Icon DrawFallback(Color color)
+        private static Icon DrawFallback(Color color, bool noDevices)
         {
             using (var bitmap = new Bitmap(32, 32))
             {
@@ -57,7 +69,15 @@ namespace Watt.Tray
                         pen.EndCap = LineCap.Round;
                         pen.LineJoin = LineJoin.Round;
                         g.DrawRectangle(pen, 6, 8, 19, 15);
-                        g.FillRectangle(cap, 8, 15, 8, 2);
+                        if (noDevices)
+                        {
+                            g.DrawLine(pen, 12, 12, 19, 19);
+                            g.DrawLine(pen, 12, 19, 19, 12);
+                        }
+                        else
+                        {
+                            g.FillRectangle(cap, 8, 15, 8, 2);
+                        }
                         g.FillRectangle(cap, 26, 13, 2, 5);
                     }
                 }

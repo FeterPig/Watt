@@ -17,6 +17,11 @@ namespace Watt.Tray
         private readonly ToolStripMenuItem _autostartItem;
         private readonly ToolStripMenuItem _restoreHiddenItem;
         private bool _disposed;
+        private bool _darkTaskbar;
+        private bool _noDevices;
+
+        public const string DefaultTooltip = "Watt";
+        public const string NoDevicesTooltip = "Watt - 未连接任何设备";
 
         public TrayController()
         {
@@ -65,6 +70,17 @@ namespace Watt.Tray
         public event EventHandler RestoreHiddenRequested;
 
         public Icon CurrentIcon { get; private set; }
+
+        /// <summary>True while the tray shows the "no device" icon instead of the normal one.</summary>
+        public bool ShowsNoDevicesIcon
+        {
+            get { return _noDevices; }
+        }
+
+        public string Tooltip
+        {
+            get { return _notifyIcon.Text; }
+        }
 
         public void Show(Icon icon, bool autostartEnabled)
         {
@@ -117,9 +133,29 @@ namespace Watt.Tray
             _notifyIcon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
         }
 
+        /// <summary>
+        /// Switches between the normal icon and the "no device" icon. The state follows the
+        /// device list of a finished scan: an empty list means nothing is connected. A device
+        /// that is asleep or temporarily unreadable keeps its last-known row in the list, so it
+        /// never triggers the error icon. While a scan is still running an empty list is not
+        /// trusted yet, so the icon does not flash the error state at startup.
+        /// </summary>
+        public void UpdateDeviceState(int deviceCount, bool scanning)
+        {
+            if (_disposed) return;
+            if (scanning && deviceCount <= 0) return;
+
+            var noDevices = deviceCount <= 0;
+            if (noDevices == _noDevices) return;
+            _noDevices = noDevices;
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices));
+            SetTooltip(_noDevices ? NoDevicesTooltip : DefaultTooltip);
+        }
+
         public void SetTheme(bool taskbarLight)
         {
-            ApplyIcon(TrayAssets.LoadTrayIcon(!taskbarLight));
+            _darkTaskbar = !taskbarLight;
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices));
             _menu.Renderer = new FlatMenuRenderer();
             _menu.BackColor = taskbarLight ? Color.FromArgb(252, 252, 253) : Color.FromArgb(32, 32, 36);
             _menu.ForeColor = taskbarLight ? Color.FromArgb(23, 24, 26) : Color.FromArgb(244, 244, 246);

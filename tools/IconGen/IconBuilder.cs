@@ -34,29 +34,37 @@ namespace IconGen
 
             string lightIco = Path.Combine(assetsDir, "tray-light.ico");
             string darkIco = Path.Combine(assetsDir, "tray-dark.ico");
+            string errorLightIco = Path.Combine(assetsDir, "tray-error-light.ico");
+            string errorDarkIco = Path.Combine(assetsDir, "tray-error-dark.ico");
             string appIco = Path.Combine(assetsDir, "Watt.ico");
 
-            WriteTrayIcon(lightIco, Art.TrayLightInk);
-            WriteTrayIcon(darkIco, Art.TrayDarkInk);
+            WriteTrayIcon(lightIco, Art.TrayLightInk, false);
+            WriteTrayIcon(darkIco, Art.TrayDarkInk, false);
+            WriteTrayIcon(errorLightIco, Art.TrayLightInk, true);
+            WriteTrayIcon(errorDarkIco, Art.TrayDarkInk, true);
             WriteAppIcon(appIco);
 
             VerifyIco(lightIco, TraySizes);
             VerifyIco(darkIco, TraySizes);
+            VerifyIco(errorLightIco, TraySizes);
+            VerifyIco(errorDarkIco, TraySizes);
             VerifyIco(appIco, AppSizes);
 
             WriteTraySizePreview(Path.Combine(previewDir, "tray-mark-sizes.png"));
-            WriteTrayTaskbarPreview(Path.Combine(previewDir, "tray-taskbar-actual.png"));
-            WriteTrayMagnifiedPreview(Path.Combine(previewDir, "tray-mark-magnified.png"));
+            WriteTrayTaskbarPreview(Path.Combine(previewDir, "tray-taskbar-actual.png"), false);
+            WriteTrayMagnifiedPreview(Path.Combine(previewDir, "tray-mark-magnified.png"), false);
+            WriteTrayTaskbarPreview(Path.Combine(previewDir, "tray-error-taskbar-actual.png"), true);
+            WriteTrayMagnifiedPreview(Path.Combine(previewDir, "tray-error-magnified.png"), true);
             WriteFramesPreview(Path.Combine(previewDir, "tray-ico-frames.png"), lightIco, darkIco, "tray-light.ico", "tray-dark.ico", Art.TrayLightInk, Art.TrayDarkInk);
             WriteAppPreview(previewDir, appIco);
         }
 
-        private static void WriteTrayIcon(string path, Color ink)
+        private static void WriteTrayIcon(string path, Color ink, bool error)
         {
             var frames = new List<IcoFrame>();
             foreach (int size in TraySizes)
             {
-                byte[] px = MaskPixels(size, ink);
+                byte[] px = MaskPixels(size, ink, error);
                 AuditTrayPixels(Path.GetFileName(path) + " " + size + " px", px, ink);
                 frames.Add(new IcoFrame(size, px));
             }
@@ -110,9 +118,17 @@ namespace IconGen
 
         private static byte[] MaskPixels(int size, Color ink)
         {
+            return MaskPixels(size, ink, false);
+        }
+
+        private static byte[] MaskPixels(int size, Color ink, bool error)
+        {
             int ss = size >= 64 ? 4 : 8;
-            BitmapSource big = Render.Draw(size, size, ss, Art.Grid, Art.Grid,
-                dc => Art.DrawTrayMark(dc, Art.TrayVariant, ink));
+            BitmapSource big = Render.Draw(size, size, ss, Art.Grid, Art.Grid, dc =>
+            {
+                if (error) Art.DrawTrayErrorMark(dc, ink);
+                else Art.DrawTrayMark(dc, Art.TrayVariant, ink);
+            });
             return Render.GetPixels(Render.Downsample(big, ss));
         }
 
@@ -218,7 +234,7 @@ namespace IconGen
             Render.SavePng(sheet, path);
         }
 
-        private static void WriteTrayTaskbarPreview(string path)
+        private static void WriteTrayTaskbarPreview(string path, bool error)
         {
             int[] sizes = { 16, 20, 24 };
             const int margin = 24;
@@ -241,7 +257,7 @@ namespace IconGen
                         Color bg = dark ? DarkBg : LightBg;
                         Color ink = dark ? Colors.White : Colors.Black;
                         dc.DrawRectangle(new SolidColorBrush(bg), null, new Rect(margin, y, w - margin * 2, band));
-                        BitmapSource bmp = Render.FromPixels(MaskPixels(s, ink), s, s);
+                        BitmapSource bmp = Render.FromPixels(MaskPixels(s, ink, error), s, s);
                         for (int k = 0; k < 8; k++)
                         {
                             DrawIcon(dc, bmp, margin + 12 + k * 46 + (46 - s) / 2.0, y + (band - s) / 2.0);
@@ -255,7 +271,7 @@ namespace IconGen
             Render.SavePng(sheet, path);
         }
 
-        private static void WriteTrayMagnifiedPreview(string path)
+        private static void WriteTrayMagnifiedPreview(string path, bool error)
         {
             int[] sizes = { 16, 24, 32 };
             const int margin = 24;
@@ -281,7 +297,7 @@ namespace IconGen
                     {
                         int s = sizes[i];
                         int x = margin + i * cellW;
-                        BitmapSource bmp = Render.FromPixels(MaskPixels(s, ink), s, s);
+                        BitmapSource bmp = Render.FromPixels(MaskPixels(s, ink, error), s, s);
                         BitmapSource zoomed = Render.UpscaleNearest(bmp, zoom);
                         dc.DrawRectangle(new SolidColorBrush(bg), null, new Rect(x, y, zoomed.PixelWidth, zoomed.PixelHeight));
                         DrawIcon(dc, zoomed, x, y);

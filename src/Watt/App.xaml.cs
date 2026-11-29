@@ -495,6 +495,10 @@ namespace Watt
                 ? _battery.Devices
                 : _devicePreferences.Apply(_battery.Devices);
             _window.UpdateDevices(devices, _battery.IsScanning);
+
+            // The tray icon reflects what is actually connected, not what the panel shows: a
+            // device the user hid from the panel is still a connected device.
+            if (_tray != null) _tray.UpdateDeviceState(_battery.Devices.Count, _battery.IsScanning);
         }
 
         private void OnDeviceRenameRequested(object sender, DeviceActionEventArgs e)

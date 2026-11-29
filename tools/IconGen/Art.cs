@@ -144,6 +144,32 @@ namespace IconGen
             }
         }
 
+        /// <summary>
+        /// Draws the "no device" tray mark in the 16 x 16 design grid: the same crisp battery
+        /// outline and terminal nub as the normal mark, with the two level ticks replaced by a
+        /// cross. Same ink rules as the normal mark (pure black / pure white, no colour), so it
+        /// follows the taskbar theme exactly like tray-light/tray-dark.
+        /// </summary>
+        public static void DrawTrayErrorMark(DrawingContext dc, Color ink)
+        {
+            var brush = new SolidColorBrush(ink);
+            brush.Freeze();
+
+            DrawBattery(dc, brush, 1.5,
+                new Rect(2.25, 4.25, 10.0, 7.5), 1.75,
+                new Rect(13.0, 6.75, 1.5, 2.5), 0.5,
+                null, 0, 0);
+
+            // Centred in the body (7.25, 8); the arms stop about 1 px short of the outline so the
+            // cross does not merge with it at 16 px.
+            const double cx = 7.25;
+            const double cy = 8.0;
+            const double arm = 1.5;
+            var pen = CrispPen(brush, 1.25);
+            dc.DrawLine(pen, new Point(cx - arm, cy - arm), new Point(cx + arm, cy + arm));
+            dc.DrawLine(pen, new Point(cx - arm, cy + arm), new Point(cx + arm, cy - arm));
+        }
+
         private static Pen CrispPen(Brush brush, double width)
         {
             return new Pen(brush, width)

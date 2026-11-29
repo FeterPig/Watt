@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | `watt/assets/tray-light.ico` | 16、20、24、32、40、48 px | **浅色**任务栏上的托盘图标——纯黑线稿、透明背景 |
 | `watt/assets/tray-dark.ico` | 16、20、24、32、40、48 px | **深色**任务栏上的托盘图标——纯白线稿、透明背景 |
+| `watt/assets/tray-error-light.ico` | 16、20、24、32、40、48 px | **浅色**任务栏上的“无设备”托盘图标——纯黑线稿、透明背景 |
+| `watt/assets/tray-error-dark.ico` | 16、20、24、32、40、48 px | **深色**任务栏上的“无设备”托盘图标——纯白线稿、透明背景 |
 | `watt/assets/Watt.ico` | 16、20、24、32、40、48、64、256 px（256 为 PNG 帧） | 可执行文件 / 开始菜单 / 资源管理器图标——蓝色圆角方块 + 白色线稿标记 |
 | `watt/assets/previews/*.png` | - | 设计检查用 PNG（接触表、实际尺寸条、像素放大、ICO 往返验证） |
 
@@ -17,7 +19,21 @@
 <ApplicationIcon Condition="Exists('..\..\assets\Watt.ico')">..\..\assets\Watt.ico</ApplicationIcon>
 ```
 
-自动嵌入。两个托盘 `.ico` 作为资源嵌入，由托盘代码根据任务栏主题（`SystemUsesLightTheme`）选择。
+自动嵌入。四个托盘 `.ico` 作为资源嵌入，由托盘代码根据任务栏主题（`SystemUsesLightTheme`）和设备状态选择。
+
+### 托盘图标状态
+
+| 状态 | 图标 | 触发条件 |
+| --- | --- | --- |
+| 正常 | `tray-light.ico` / `tray-dark.ico`（电池 + 两条电量刻度） | 设备列表中至少有一台设备；启动后首次扫描完成之前也显示此图标 |
+| 无设备 | `tray-error-light.ico` / `tray-error-dark.ico`（电池 + 叉号） | 一次扫描完成后设备列表为空；此时悬停提示为“Watt - 未连接任何设备” |
+
+* 判断依据是电量服务的设备列表（`BatteryService.Devices`），而不是面板上显示的行：被用户在面板里隐藏的设备仍算已连接。
+* 休眠或暂时读不到电量的设备会以上次读数保留在列表中，因此**不会**触发“无设备”图标。
+* 扫描进行中若列表为空，图标保持扫描前的状态，避免启动时或每次定时扫描时闪烁。
+* 一旦列表中出现设备，立即恢复正常图标；主题切换时两种状态都会换成对应墨色。
+
+逻辑在 `TrayController.UpdateDeviceState`，由 `App.UpdateBatterySnapshot` 在每次电量快照更新时调用。
 
 ## 2. 图形设计
 
@@ -28,6 +44,8 @@
 * 墨色严格为 `#000000`（浅色任务栏）/ `#FFFFFF`（深色任务栏）；抗锯齿只存在于 alpha 通道（已审计，见第 6 节）；
 * 背景完全透明；无渐变、无文字、无彩色；
 * 电量刻度与轮廓之间保留 1 px 空隙，避免 16 px 下糊成一团。
+
+“无设备”标记（`Art.DrawTrayErrorMark`）沿用同一电池机身和电极，只把两条电量刻度换成一个居中的叉号（线宽 1.25 单位，臂长 1.5 单位，与轮廓保留约 1 px 空隙）。它遵守同样的墨色规则——纯黑/纯白、无彩色——因此与正常图标一样跟随任务栏主题，并通过同一套纯色墨迹审计。预览见 `previews/tray-error-taskbar-actual.png`（实际 16/20/24 px）和 `previews/tray-error-magnified.png`（6 倍放大）。
 
 应用图标使用同一标记 + 实心圆角方块：256 × 256 设计网格，方块内缩 16，圆角半径 52，Windows 11 强调蓝 `#0F6CBD`，白色标记按 16 单位网格放大 10.6 倍（约占方块宽度的 62 %，保证在资源管理器/开始菜单的 16 px 下仍可辨识）。选择扁平色块而非黑色块，是因为它在浅色和深色背景上都可辨识（黑色块会融入深色模式表面）。
 
@@ -46,7 +64,7 @@ watt\tools\IconGen\bin\Release\net48\IconGen.exe all
 | --- | --- |
 | `glyphs` | `previews/glyphs-large.png`、`previews/glyphs-zoom-20px.png`、`previews/glyphs-chosen-20px.png` |
 | `candidates` | `previews/art-candidates.png`、`previews/art-app-tiles.png` |
-| `icons` | 三个 `.ico` 文件 + 全部托盘/应用预览图 |
+| `icons` | 五个 `.ico` 文件 + 全部托盘/应用预览图 |
 | `all`（默认） | 以上全部 |
 
 工具会相对于运行时的工作区写出图标（它会向上查找 `watt/src/Watt/Watt.csproj`），因此在任意当前目录运行都可以。工具自身的构建输出停留在 `watt/tools/IconGen/bin|obj`。
