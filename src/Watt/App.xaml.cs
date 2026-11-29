@@ -45,6 +45,7 @@ namespace Watt
         private int _taskbarCreatedMessage;
         private bool _refreshing;
         private bool _demoMode;
+        private bool _detailedMode;
         private DateTime _lastRefreshUtc = DateTime.MinValue;
 
         protected override void OnStartup(StartupEventArgs e)
@@ -213,6 +214,10 @@ namespace Watt
 
             _devicePreferences = _demoMode ? null : new DevicePreferences(Trace);
 
+            // Simple mode (default) is the plain battery list; detailed mode also shows the
+            // controls plugins registered. Switched from the tray menu, remembered across restarts.
+            _detailedMode = _devicePreferences != null && _devicePreferences.DetailedMode;
+
             _panel = new PanelView();
             _panel.SetDevices(new PeripheralDevice[0], true);
             _panel.RefreshRequested += OnManualRefreshRequested;
@@ -233,10 +238,12 @@ namespace Watt
             _tray.Clicked += delegate { TogglePanel(); };
             _tray.ExitRequested += delegate { Shutdown(); };
             _tray.AutostartToggleRequested += delegate { ToggleAutostart(); };
+            _tray.DetailModeToggleRequested += delegate { ToggleDetailMode(); };
             _tray.OpenPluginFolderRequested += delegate { OpenPluginFolder(); };
             _tray.RestoreHiddenRequested += delegate { RestoreHiddenDevices(); };
             _tray.Show(TrayAssets.LoadTrayIcon(!_themeWatcher.TaskbarIsLight), _startupService.IsEnabled);
             _tray.SetRestoreHiddenEnabled(_devicePreferences != null && _devicePreferences.HiddenCount > 0);
+            _tray.SetDetailMode(_detailedMode);
             ApplyTheme();
             StartTaskbarMessageHook();
             if (!_demoMode) ScheduleTrayPromotion();
@@ -257,7 +264,10 @@ namespace Watt
             // Plugin panel components: plugins register them in AttachPanel, the battery service
             // re-reads them at the end of every scan, and a command is followed by one delayed
             // host refresh (a full scan that starts after the command, never a shared older one).
+            // In simple mode the service is disabled: plugins still register (so the mode can be
+            // switched without a restart), but no component is read, written or shown.
             _components = new PanelComponentService(_pluginHost.Plugins, Trace);
+            _components.Enabled = _detailedMode;
             _components.Changed += delegate { Dispatcher.BeginInvoke(new Action(UpdateComponentSnapshot)); };
 
             _battery = new BatteryService(_pluginHost.Plugins, Trace, _components);
@@ -518,7 +528,36 @@ namespace Watt
         private void UpdateComponentSnapshot()
         {
             if (_window == null || _components == null) return;
-            _window.UpdateComponents(_components.Components);
+
+            // Simple mode: the panel gets no components and looks exactly as it did before
+            // plugins could register any.
+            _window.UpdateComponents(_detailedMode
+                ? _components.Components
+                : new PanelComponentSnapshot[0]);
+        }
+
+        /// <summary>
+        /// Tray menu "详细模式": switches between simple mode (battery list only) and detailed
+        /// mode (battery list + plugin components). The choice is saved with the device
+        /// preferences. Entering detailed mode reads the components at once instead of waiting
+        /// for the next scan.
+        /// </summary>
+        private void ToggleDetailMode()
+        {
+            _detailedMode = !_detailedMode;
+            if (_devicePreferences != null) _devicePreferences.DetailedMode = _detailedMode;
+            if (_tray != null) _tray.SetDetailMode(_detailedMode);
+            Trace("panel mode: " + (_detailedMode ? "detailed" : "simple"));
+
+            var components = _components;
+            if (components == null) return;
+
+            components.Enabled = _detailedMode;
+            UpdateComponentSnapshot();
+            if (_detailedMode)
+            {
+                Watt.Plugins.Support.ProviderUtil.Observe(components.RefreshAsync(CancellationToken.None));
+            }
         }
 
         /// <summary>

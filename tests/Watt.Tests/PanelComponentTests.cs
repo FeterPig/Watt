@@ -34,6 +34,7 @@ namespace Watt.Tests
             runner.Run("components/a plugin that throws in AttachPanel does not block the others", AttachFailureIsolated);
             runner.Run("components/data helpers round-trip toggle and slider values", DataHelpers);
             runner.Run("components/the delayed refresh starts a scan after the one in flight", RefreshAfterCurrent);
+            runner.Run("components/simple mode reads and writes no component", DisabledInSimpleMode);
             runner.Run("ui/components render under their device and below the list", UiPlacement);
             runner.Run("ui/component input raises commands and snapshots do not", UiCommands);
             runner.Run("ui/select menu lists the options and checks the current one", UiSelectMenu);
@@ -443,6 +444,50 @@ namespace Watt.Tests
                 release.SetResult(Devices.Empty());
                 after.GetAwaiter().GetResult();
                 Assert.Equal(2, Volatile.Read(ref calls), "a second scan started after the first one finished");
+            }
+        }
+
+        private static void DisabledInSimpleMode()
+        {
+            var channel = new FakeChannel { State = new PanelComponentState("1") };
+            var plugin = new FakePanelPlugin("p1");
+            plugin.OnAttach = panel => panel.Register(Toggle("a", "k1", refreshDelayMs: 50), channel);
+            plugin.Handler = token => Task.FromResult(Devices.Observed(
+                Devices.Device("k1", "Keyboard", DeviceKind.Keyboard, 80)));
+
+            var loaded = new[] { plugin.Loaded() };
+            using (var components = new PanelComponentService(loaded, null))
+            using (var battery = new BatteryService(loaded, null, components))
+            {
+                Assert.True(components.Enabled, "enabled unless the app says otherwise");
+                components.Enabled = false;
+                components.Attach();
+                Assert.Equal(1, components.Components.Count, "plugins still register in simple mode");
+
+                var refreshes = 0;
+                components.RefreshHandler = delegate
+                {
+                    Interlocked.Increment(ref refreshes);
+                    return Task.FromResult(0);
+                };
+
+                battery.RefreshAsync(true).GetAwaiter().GetResult();
+                Assert.Equal(1, battery.Devices.Count, "the battery scan itself is unchanged");
+                Assert.Equal(0, channel.Reads, "no component is read in simple mode");
+
+                var result = components.SendAsync("p1/a", "2").GetAwaiter().GetResult();
+                Assert.False(result.Success, "commands are rejected in simple mode");
+                Assert.Equal(0, channel.Writes.Count, "nothing is written to the plugin");
+
+                components.ScheduleRefresh(0);
+                Thread.Sleep(250);
+                Assert.Equal(0, Volatile.Read(ref refreshes), "no delayed refresh in simple mode");
+
+                // Back to detailed mode: the next scan reads the components again.
+                components.Enabled = true;
+                battery.RefreshAsync(true).GetAwaiter().GetResult();
+                Assert.Equal(1, channel.Reads, "read again once detailed mode is on");
+                Assert.Equal("1", components.Components[0].Value, "state available");
             }
         }
 

@@ -68,6 +68,7 @@ namespace Watt.Plugins
         private bool _refreshPending;
         private bool _attached;
         private bool _disposed;
+        private volatile bool _enabled = true;
 
         internal PanelComponentService(IReadOnlyList<LoadedPlugin> plugins, Action<string> log)
         {
@@ -84,6 +85,19 @@ namespace Watt.Plugins
         /// service so the whole host refreshes; when null only the components are re-read.
         /// </summary>
         internal Func<Task> RefreshHandler { get; set; }
+
+        /// <summary>
+        /// False while the panel is in simple mode. The host then talks to no component at
+        /// all: nothing is read at the end of a scan, no command is delivered and no delayed
+        /// refresh runs, so a scan does exactly what it did before components existed.
+        /// Registrations and the last known states are kept, so switching back to detailed
+        /// mode shows the components again without restarting. Default: true.
+        /// </summary>
+        internal bool Enabled
+        {
+            get { return _enabled; }
+            set { _enabled = value; }
+        }
 
         /// <summary>Gives every <see cref="IPanelComponentPlugin"/> its panel. Call once.</summary>
         internal void Attach()
@@ -213,7 +227,7 @@ namespace Watt.Plugins
             Dictionary<string, List<Entry>> byPlugin;
             lock (_sync)
             {
-                if (_disposed || _entries.Count == 0) return;
+                if (_disposed || !_enabled || _entries.Count == 0) return;
                 byPlugin = new Dictionary<string, List<Entry>>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in _entries.Values)
                 {
@@ -351,7 +365,7 @@ namespace Watt.Plugins
             {
                 if (_disposed || key == null || !_entries.TryGetValue(key, out entry) || entry.Removed)
                     return PanelCommandResult.Fail("组件已不存在");
-                if (entry.Channel == null || entry.Definition.Kind == PanelComponentKind.Text)
+                if (!_enabled || entry.Channel == null || entry.Definition.Kind == PanelComponentKind.Text)
                     return PanelCommandResult.Fail(null);
 
                 entry.Busy++;
@@ -479,6 +493,9 @@ namespace Watt.Plugins
                 if (_disposed) return;
                 _refreshPending = false;
             }
+
+            // The mode was switched to simple while the timer was armed.
+            if (!_enabled) return;
 
             try
             {

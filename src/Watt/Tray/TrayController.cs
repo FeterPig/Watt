@@ -7,14 +7,15 @@ namespace Watt.Tray
     /// <summary>
     /// Owns the notification-area icon and its minimal native menu. Left click toggles the
     /// floating panel; right click offers only the actions a tray app actually needs:
-    /// open the plugin folder, autostart and quit. All visual styling lives here so no
-    /// second-level menu ever leaks into the floating panel.
+    /// open the plugin folder, autostart, the panel mode and quit. All visual styling lives
+    /// here so no second-level menu ever leaks into the floating panel.
     /// </summary>
     public sealed class TrayController : IDisposable
     {
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _menu;
         private readonly ToolStripMenuItem _autostartItem;
+        private readonly ToolStripMenuItem _detailModeItem;
         private readonly ToolStripMenuItem _restoreHiddenItem;
         private bool _disposed;
         private bool _darkTaskbar;
@@ -22,6 +23,7 @@ namespace Watt.Tray
 
         public const string DefaultTooltip = "Watt";
         public const string NoDevicesTooltip = "Watt - 未连接任何设备";
+        public const string DetailModeText = "详细模式";
 
         public TrayController()
         {
@@ -30,6 +32,11 @@ namespace Watt.Tray
 
             _autostartItem = new ToolStripMenuItem("开机自启");
             _autostartItem.Click += delegate { Raise(AutostartToggleRequested); };
+
+            // Checked = detailed mode: the panel also shows the controls plugins registered.
+            // Unchecked = simple mode: the panel is the plain battery list.
+            _detailModeItem = new ToolStripMenuItem(DetailModeText);
+            _detailModeItem.Click += delegate { Raise(DetailModeToggleRequested); };
 
             // Accidental clicks on a row's small x button hide a device permanently. This item
             // is the way back without editing devices.json by hand.
@@ -50,6 +57,7 @@ namespace Watt.Tray
             };
             _menu.Items.Add(openPluginsItem);
             _menu.Items.Add(_autostartItem);
+            _menu.Items.Add(_detailModeItem);
             _menu.Items.Add(_restoreHiddenItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(exitItem);
@@ -66,6 +74,10 @@ namespace Watt.Tray
         public event EventHandler Clicked;
         public event EventHandler ExitRequested;
         public event EventHandler AutostartToggleRequested;
+
+        /// <summary>Raised when the user clicks the "详细模式" entry; the app flips the mode
+        /// and reports the new state back through <see cref="SetDetailMode"/>.</summary>
+        public event EventHandler DetailModeToggleRequested;
         public event EventHandler OpenPluginFolderRequested;
         public event EventHandler RestoreHiddenRequested;
 
@@ -118,6 +130,13 @@ namespace Watt.Tray
         public void SetAutostart(bool enabled)
         {
             _autostartItem.Checked = enabled;
+        }
+
+        /// <summary>Checks the "详细模式" entry in detailed mode, unchecks it in simple mode.</summary>
+        public void SetDetailMode(bool detailed)
+        {
+            if (_disposed) return;
+            _detailModeItem.Checked = detailed;
         }
 
         /// <summary>Enables the "restore hidden devices" entry only while something is hidden.</summary>
