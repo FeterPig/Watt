@@ -24,6 +24,7 @@ namespace Watt.Tests
             runner.Run("diagnostics/no-device tray icon assets load and differ from the normal ones", NoDeviceTrayIcons);
             runner.Run("diagnostics/tray icon switches to the no-device icon and back", TrayIconFollowsDeviceState);
             runner.Run("diagnostics/no-device tray icon follows the taskbar theme", NoDeviceIconFollowsTheme);
+            runner.Run("diagnostics/tray battery fill follows percentage boundaries", TrayFillLevels);
             runner.Run("diagnostics/an empty list during a scan does not change the tray icon", ScanningKeepsTrayIcon);
         }
 
@@ -114,6 +115,25 @@ namespace Watt.Tests
 
                 tray.UpdateDeviceState(1, true);
                 Assert.False(tray.ShowsNoDevicesIcon, "a device found mid-scan restores the normal icon");
+            }
+        }
+
+        private static void TrayFillLevels()
+        {
+            using (var tray = new TrayController())
+            {
+                tray.SetTheme(true);
+                foreach (var percent in new[] { 0, 1, 25, 26, 50, 51, 75, 76, 100 })
+                {
+                    int level = percent == 0 ? 0 : percent <= 25 ? 1 : percent <= 50 ? 2 : percent <= 75 ? 3 : 4;
+                    tray.UpdateDeviceState(2, false, percent);
+                    using (var expected = TrayAssets.LoadTrayIcon(false, false, level))
+                        Assert.True(SamePixels(expected, tray.CurrentIcon), "fill at " + percent);
+                }
+                tray.UpdateDeviceState(0, true);
+                tray.SetTheme(false);
+                using (var full = TrayAssets.LoadTrayIcon(true, false, 4))
+                    Assert.True(SamePixels(full, tray.CurrentIcon), "scan and theme change preserve fill");
             }
         }
 

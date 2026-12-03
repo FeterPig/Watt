@@ -20,6 +20,7 @@ namespace Watt.Tray
         private bool _disposed;
         private bool _darkTaskbar;
         private bool _noDevices;
+        private int? _fillLevel;
 
         public const string DefaultTooltip = "Watt";
         public const string NoDevicesTooltip = "Watt - 未连接任何设备";
@@ -104,8 +105,10 @@ namespace Watt.Tray
         public void ApplyIcon(Icon icon)
         {
             if (icon == null) return;
+            var previous = CurrentIcon;
             CurrentIcon = icon;
             _notifyIcon.Icon = icon;
+            if (previous != null && previous != icon) previous.Dispose();
         }
 
         /// <summary>
@@ -159,22 +162,24 @@ namespace Watt.Tray
         /// never triggers the error icon. While a scan is still running an empty list is not
         /// trusted yet, so the icon does not flash the error state at startup.
         /// </summary>
-        public void UpdateDeviceState(int deviceCount, bool scanning)
+        public void UpdateDeviceState(int deviceCount, bool scanning, int? lowestPercent = null)
         {
             if (_disposed) return;
             if (scanning && deviceCount <= 0) return;
 
             var noDevices = deviceCount <= 0;
-            if (noDevices == _noDevices) return;
+            int? level = noDevices ? null : (lowestPercent + 24) / 25;
+            if (noDevices == _noDevices && level == _fillLevel) return;
+            _fillLevel = level;
             _noDevices = noDevices;
-            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices));
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices, _fillLevel));
             SetTooltip(_noDevices ? NoDevicesTooltip : DefaultTooltip);
         }
 
         public void SetTheme(bool taskbarLight)
         {
             _darkTaskbar = !taskbarLight;
-            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices));
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices, _fillLevel));
             _menu.Renderer = new FlatMenuRenderer();
             _menu.BackColor = taskbarLight ? Color.FromArgb(252, 252, 253) : Color.FromArgb(32, 32, 36);
             _menu.ForeColor = taskbarLight ? Color.FromArgb(23, 24, 26) : Color.FromArgb(244, 244, 246);
@@ -186,6 +191,7 @@ namespace Watt.Tray
             _disposed = true;
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
+            if (CurrentIcon != null) CurrentIcon.Dispose();
             _menu.Dispose();
         }
 

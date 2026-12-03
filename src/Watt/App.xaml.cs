@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -515,14 +516,15 @@ namespace Watt
         private void UpdateBatterySnapshot()
         {
             if (_window == null || _battery == null) return;
+            var connected = _battery.Devices;
             var devices = _devicePreferences == null
-                ? _battery.Devices
-                : _devicePreferences.Apply(_battery.Devices);
+                ? connected
+                : _devicePreferences.Apply(connected);
             _window.UpdateDevices(devices, _battery.IsScanning);
 
             // The tray icon reflects what is actually connected, not what the panel shows: a
             // device the user hid from the panel is still a connected device.
-            if (_tray != null) _tray.UpdateDeviceState(_battery.Devices.Count, _battery.IsScanning);
+            if (_tray != null) _tray.UpdateDeviceState(connected.Count, _battery.IsScanning, devices.Min(d => d.BatteryPercent));
         }
 
         private void UpdateComponentSnapshot()
