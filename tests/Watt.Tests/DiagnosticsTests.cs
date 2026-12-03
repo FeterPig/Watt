@@ -21,6 +21,137 @@ namespace Watt.Tests
             runner.Run("diagnostics/single instance acquires and releases", SingleInstanceGuard);
             runner.Run("diagnostics/tray icon assets load", TrayIcons);
             runner.Run("diagnostics/tray promotion does not throw for this process", TrayPromotionSafe);
+            runner.Run("diagnostics/no-device tray icon assets load and differ from the normal ones", NoDeviceTrayIcons);
+            runner.Run("diagnostics/tray icon switches to the no-device icon and back", TrayIconFollowsDeviceState);
+            runner.Run("diagnostics/no-device tray icon follows the taskbar theme", NoDeviceIconFollowsTheme);
+            runner.Run("diagnostics/tray battery fill follows percentage boundaries", TrayFillLevels);
+            runner.Run("diagnostics/an empty list during a scan does not change the tray icon", ScanningKeepsTrayIcon);
+        }
+
+        private static void NoDeviceTrayIcons()
+        {
+            using (var light = TrayAssets.LoadTrayIcon(false, false))
+            using (var dark = TrayAssets.LoadTrayIcon(true, false))
+            using (var errorLight = TrayAssets.LoadTrayIcon(false, true))
+            using (var errorDark = TrayAssets.LoadTrayIcon(true, true))
+            {
+                Assert.NotNull(errorLight, "light no-device icon");
+                Assert.NotNull(errorDark, "dark no-device icon");
+                Assert.True(errorLight.Width > 0, "light no-device icon has a width");
+                Assert.True(errorDark.Width > 0, "dark no-device icon has a width");
+                Assert.False(SamePixels(light, errorLight), "light no-device icon differs from the normal one");
+                Assert.False(SamePixels(dark, errorDark), "dark no-device icon differs from the normal one");
+                Assert.False(SamePixels(errorLight, errorDark), "no-device icon has a light and a dark version");
+            }
+        }
+
+        private static void TrayIconFollowsDeviceState()
+        {
+            using (var tray = new TrayController())
+            using (var normal = TrayAssets.LoadTrayIcon(true, false))
+            using (var error = TrayAssets.LoadTrayIcon(true, true))
+            {
+                tray.SetTheme(false);
+                Assert.False(tray.ShowsNoDevicesIcon, "normal icon before the first scan result");
+                Assert.True(SamePixels(normal, tray.CurrentIcon), "starts with the normal icon");
+
+                tray.UpdateDeviceState(0, false);
+                Assert.True(tray.ShowsNoDevicesIcon, "finished scan without devices shows the no-device icon");
+                Assert.True(SamePixels(error, tray.CurrentIcon), "no-device icon applied");
+                Assert.Equal(TrayController.NoDevicesTooltip, tray.Tooltip, "tooltip explains the state");
+
+                tray.UpdateDeviceState(2, false);
+                Assert.False(tray.ShowsNoDevicesIcon, "a connected device restores the normal icon");
+                Assert.True(SamePixels(normal, tray.CurrentIcon), "normal icon restored");
+                Assert.Equal(TrayController.DefaultTooltip, tray.Tooltip, "tooltip restored");
+
+                tray.UpdateDeviceState(0, false);
+                Assert.True(tray.ShowsNoDevicesIcon, "losing the last device shows the no-device icon again");
+            }
+        }
+
+        private static void NoDeviceIconFollowsTheme()
+        {
+            using (var tray = new TrayController())
+            using (var errorLight = TrayAssets.LoadTrayIcon(false, true))
+            using (var errorDark = TrayAssets.LoadTrayIcon(true, true))
+            using (var normalLight = TrayAssets.LoadTrayIcon(false, false))
+            {
+                tray.SetTheme(true);
+                tray.UpdateDeviceState(0, false);
+                Assert.True(SamePixels(errorLight, tray.CurrentIcon), "black no-device icon on a light taskbar");
+
+                tray.SetTheme(false);
+                Assert.True(tray.ShowsNoDevicesIcon, "theme change keeps the no-device state");
+                Assert.True(SamePixels(errorDark, tray.CurrentIcon), "white no-device icon on a dark taskbar");
+
+                tray.SetTheme(true);
+                tray.UpdateDeviceState(1, false);
+                Assert.True(SamePixels(normalLight, tray.CurrentIcon), "normal icon keeps the current theme");
+            }
+        }
+
+        private static void ScanningKeepsTrayIcon()
+        {
+            using (var tray = new TrayController())
+            {
+                tray.SetTheme(true);
+
+                // Startup: the list is empty only because the first scan has not finished.
+                tray.UpdateDeviceState(0, true);
+                Assert.False(tray.ShowsNoDevicesIcon, "empty list while scanning is not an error yet");
+
+                // A device that is asleep keeps its last-known row, so the list is not empty.
+                tray.UpdateDeviceState(1, true);
+                tray.UpdateDeviceState(1, false);
+                Assert.False(tray.ShowsNoDevicesIcon, "a listed device never shows the no-device icon");
+
+                tray.UpdateDeviceState(0, false);
+                Assert.True(tray.ShowsNoDevicesIcon, "finished scan without devices");
+
+                // Periodic rescans with nothing connected must not flicker back to normal.
+                tray.UpdateDeviceState(0, true);
+                Assert.True(tray.ShowsNoDevicesIcon, "rescan keeps the no-device icon");
+
+                tray.UpdateDeviceState(1, true);
+                Assert.False(tray.ShowsNoDevicesIcon, "a device found mid-scan restores the normal icon");
+            }
+        }
+
+        private static void TrayFillLevels()
+        {
+            using (var tray = new TrayController())
+            {
+                tray.SetTheme(true);
+                foreach (var percent in new[] { 0, 1, 25, 26, 50, 51, 75, 76, 100 })
+                {
+                    int level = percent == 0 ? 0 : percent <= 25 ? 1 : percent <= 50 ? 2 : percent <= 75 ? 3 : 4;
+                    tray.UpdateDeviceState(2, false, percent);
+                    using (var expected = TrayAssets.LoadTrayIcon(false, false, level))
+                        Assert.True(SamePixels(expected, tray.CurrentIcon), "fill at " + percent);
+                }
+                tray.UpdateDeviceState(0, true);
+                tray.SetTheme(false);
+                using (var full = TrayAssets.LoadTrayIcon(true, false, 4))
+                    Assert.True(SamePixels(full, tray.CurrentIcon), "scan and theme change preserve fill");
+            }
+        }
+
+        private static bool SamePixels(System.Drawing.Icon left, System.Drawing.Icon right)
+        {
+            using (var a = left.ToBitmap())
+            using (var b = right.ToBitmap())
+            {
+                if (a.Width != b.Width || a.Height != b.Height) return false;
+                for (var y = 0; y < a.Height; y++)
+                {
+                    for (var x = 0; x < a.Width; x++)
+                    {
+                        if (a.GetPixel(x, y).ToArgb() != b.GetPixel(x, y).ToArgb()) return false;
+                    }
+                }
+                return true;
+            }
         }
 
         private static void SnapshotRendersAllStates()

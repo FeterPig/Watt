@@ -13,7 +13,7 @@ namespace Watt.Settings
     /// Per-device user preferences: custom display names and devices hidden from the panel.
     /// Stored beside the last-known battery cache so both survive restarts; the plugin host keeps
     /// reading a hidden device, but the panel no longer shows it. Hidden devices can be restored
-    /// from the tray menu.
+    /// from the tray menu. The same file also keeps the panel mode (simple / detailed).
     /// </summary>
     internal sealed class DevicePreferences
     {
@@ -26,6 +26,7 @@ namespace Watt.Settings
         private readonly HashSet<string> _hidden =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Action<string> _log;
+        private bool _detailedMode;
         private bool _loaded;
 
         public DevicePreferences(Action<string> log) : this(DefaultPath(), log)
@@ -77,6 +78,32 @@ namespace Watt.Settings
                 {
                     EnsureLoaded();
                     return _hidden.Count;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Panel mode. False (the default) = simple mode: the panel is the plain battery list.
+        /// True = detailed mode: the panel also shows the controls plugins registered.
+        /// </summary>
+        public bool DetailedMode
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    EnsureLoaded();
+                    return _detailedMode;
+                }
+            }
+            set
+            {
+                lock (_sync)
+                {
+                    EnsureLoaded();
+                    if (_detailedMode == value) return;
+                    _detailedMode = value;
+                    SaveLocked();
                 }
             }
         }
@@ -175,6 +202,7 @@ namespace Watt.Settings
                 }
                 if (file == null) return;
 
+                _detailedMode = file.Detailed;
                 if (file.Names != null)
                 {
                     foreach (var entry in file.Names)
@@ -206,7 +234,8 @@ namespace Watt.Settings
                 var file = new PreferencesFile
                 {
                     Names = new List<NameEntry>(),
-                    Hidden = new List<string>()
+                    Hidden = new List<string>(),
+                    Detailed = _detailedMode
                 };
                 foreach (var pair in _names)
                 {
@@ -242,6 +271,11 @@ namespace Watt.Settings
 
             [DataMember(Name = "hidden")]
             public List<string> Hidden { get; set; }
+
+            // Omitted while false, so a file written in simple mode is the same as before
+            // this setting existed; a file without it loads as simple mode.
+            [DataMember(Name = "detailed", EmitDefaultValue = false)]
+            public bool Detailed { get; set; }
         }
 
         [DataContract]

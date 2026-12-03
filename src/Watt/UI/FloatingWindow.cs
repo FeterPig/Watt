@@ -144,6 +144,17 @@ namespace Watt.UI
             PositionBottomRight();
         }
 
+        /// <summary>Called when plugin components were added, removed or changed. The panel may
+        /// grow or shrink, so the window is re-anchored to the tray corner.</summary>
+        internal void UpdateComponents(
+            System.Collections.Generic.IReadOnlyList<Watt.Plugins.PanelComponentSnapshot> components)
+        {
+            _panel.SetComponents(components);
+            if (!IsVisible) return;
+            UpdateLayout();
+            PositionBottomRight();
+        }
+
         public void ApplyTheme(Theme theme)
         {
             ApplyLayoutLimits();

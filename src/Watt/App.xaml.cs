@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -32,6 +33,7 @@ namespace Watt
         private FloatingWindow _window;
         private PanelView _panel;
         private BatteryService _battery;
+        private PanelComponentService _components;
         private DevicePreferences _devicePreferences;
         private PluginHost _pluginHost;
         private DispatcherTimer _refreshTimer;
@@ -44,6 +46,7 @@ namespace Watt
         private int _taskbarCreatedMessage;
         private bool _refreshing;
         private bool _demoMode;
+        private bool _detailedMode;
         private DateTime _lastRefreshUtc = DateTime.MinValue;
 
         protected override void OnStartup(StartupEventArgs e)
@@ -212,11 +215,16 @@ namespace Watt
 
             _devicePreferences = _demoMode ? null : new DevicePreferences(Trace);
 
+            // Simple mode (default) is the plain battery list; detailed mode also shows the
+            // controls plugins registered. Switched from the tray menu, remembered across restarts.
+            _detailedMode = _devicePreferences != null && _devicePreferences.DetailedMode;
+
             _panel = new PanelView();
             _panel.SetDevices(new PeripheralDevice[0], true);
             _panel.RefreshRequested += OnManualRefreshRequested;
             _panel.DeviceRenameRequested += OnDeviceRenameRequested;
             _panel.DeviceDeleteRequested += OnDeviceDeleteRequested;
+            _panel.ComponentCommandRequested += OnComponentCommandRequested;
             _panel.EditModeChanged += delegate
             {
                 if (_panel != null && !_panel.IsEditing) UpdateBatterySnapshot();
@@ -231,10 +239,12 @@ namespace Watt
             _tray.Clicked += delegate { TogglePanel(); };
             _tray.ExitRequested += delegate { Shutdown(); };
             _tray.AutostartToggleRequested += delegate { ToggleAutostart(); };
+            _tray.DetailModeToggleRequested += delegate { ToggleDetailMode(); };
             _tray.OpenPluginFolderRequested += delegate { OpenPluginFolder(); };
             _tray.RestoreHiddenRequested += delegate { RestoreHiddenDevices(); };
             _tray.Show(TrayAssets.LoadTrayIcon(!_themeWatcher.TaskbarIsLight), _startupService.IsEnabled);
             _tray.SetRestoreHiddenEnabled(_devicePreferences != null && _devicePreferences.HiddenCount > 0);
+            _tray.SetDetailMode(_detailedMode);
             ApplyTheme();
             StartTaskbarMessageHook();
             if (!_demoMode) ScheduleTrayPromotion();
@@ -252,8 +262,23 @@ namespace Watt
             Trace("battery plugins loaded: " + _pluginHost.Plugins.Count +
                   ", issues: " + _pluginHost.Issues.Count);
 
-            _battery = new BatteryService(_pluginHost.Plugins, Trace);
+            // Plugin panel components: plugins register them in AttachPanel, the battery service
+            // re-reads them at the end of every scan, and a command is followed by one delayed
+            // host refresh (a full scan that starts after the command, never a shared older one).
+            // In simple mode the service is disabled: plugins still register (so the mode can be
+            // switched without a restart), but no component is read, written or shown.
+            _components = new PanelComponentService(_pluginHost.Plugins, Trace);
+            _components.Enabled = _detailedMode;
+            _components.Changed += delegate { Dispatcher.BeginInvoke(new Action(UpdateComponentSnapshot)); };
+
+            _battery = new BatteryService(_pluginHost.Plugins, Trace, _components);
             _battery.Changed += delegate { Dispatcher.BeginInvoke(new Action(UpdateBatterySnapshot)); };
+            _components.RefreshHandler = delegate
+            {
+                var battery = _battery;
+                return battery == null ? Task.FromResult(0) : battery.RefreshAfterCurrentAsync();
+            };
+            _components.Attach();
             _battery.Start();
 
             _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
@@ -491,10 +516,81 @@ namespace Watt
         private void UpdateBatterySnapshot()
         {
             if (_window == null || _battery == null) return;
+            var connected = _battery.Devices;
             var devices = _devicePreferences == null
-                ? _battery.Devices
-                : _devicePreferences.Apply(_battery.Devices);
+                ? connected
+                : _devicePreferences.Apply(connected);
             _window.UpdateDevices(devices, _battery.IsScanning);
+
+            // The tray icon reflects what is actually connected, not what the panel shows: a
+            // device the user hid from the panel is still a connected device.
+            if (_tray != null) _tray.UpdateDeviceState(connected.Count, _battery.IsScanning, devices.Min(d => d.BatteryPercent));
+        }
+
+        private void UpdateComponentSnapshot()
+        {
+            if (_window == null || _components == null) return;
+
+            // Simple mode: the panel gets no components and looks exactly as it did before
+            // plugins could register any.
+            _window.UpdateComponents(_detailedMode
+                ? _components.Components
+                : new PanelComponentSnapshot[0]);
+        }
+
+        /// <summary>
+        /// Tray menu "详细模式": switches between simple mode (battery list only) and detailed
+        /// mode (battery list + plugin components). The choice is saved with the device
+        /// preferences. Entering detailed mode reads the components at once instead of waiting
+        /// for the next scan.
+        /// </summary>
+        private void ToggleDetailMode()
+        {
+            _detailedMode = !_detailedMode;
+            if (_devicePreferences != null) _devicePreferences.DetailedMode = _detailedMode;
+            if (_tray != null) _tray.SetDetailMode(_detailedMode);
+            Trace("panel mode: " + (_detailedMode ? "detailed" : "simple"));
+
+            var components = _components;
+            if (components == null) return;
+
+            components.Enabled = _detailedMode;
+            UpdateComponentSnapshot();
+            if (_detailedMode)
+            {
+                Watt.Plugins.Support.ProviderUtil.Observe(components.RefreshAsync(CancellationToken.None));
+            }
+        }
+
+        /// <summary>
+        /// The user operated a plugin component. The command runs on a background thread; the
+        /// component service shows the new value at once, rolls it back if the plugin reports a
+        /// failure, and schedules the delayed refresh that confirms what the device applied.
+        /// </summary>
+        private async void OnComponentCommandRequested(object sender, ComponentCommandEventArgs e)
+        {
+            var components = _components;
+            if (components == null || e == null) return;
+
+            try
+            {
+                var result = await components.SendAsync(e.Key, e.Data).ConfigureAwait(true);
+
+                // Re-apply the host's view even when nothing changed there, so a control the
+                // user flipped goes back when the command was rejected before it was sent.
+                UpdateComponentSnapshot();
+
+                if (result != null && !result.Success)
+                {
+                    if (_panel != null)
+                        _panel.ShowNotice(string.IsNullOrWhiteSpace(result.Message) ? "操作失败" : result.Message);
+                    Trace("component command failed: " + e.Key + " -> " + (result.Message ?? "(no message)"));
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace("component command failed " + e.Key + ": " + ex.GetType().Name + ": " + ex.Message);
+            }
         }
 
         private void OnDeviceRenameRequested(object sender, DeviceActionEventArgs e)
@@ -660,6 +756,11 @@ namespace Watt
                 {
                     _battery.Dispose();
                     _battery = null;
+                }
+                if (_components != null)
+                {
+                    _components.Dispose();
+                    _components = null;
                 }
                 if (_tray != null)
                 {

@@ -27,7 +27,7 @@ build.cmd
 
 1. 构建 `src\Watt\Watt.csproj`（宿主，连带构建 Contracts/Support）；
 2. 构建 `src\Watt.Setup\Watt.Setup.csproj`（安装/卸载程序）；
-3. 构建 `src\Watt.Plugins.*` 下的所有内置插件；
+3. 构建 `src\Watt.Plugins.*` 下的所有内置插件，以及 `plugins\<名称>\<名称>.csproj` 形式的设备插件；
 4. 生成发行版目录：
 
    ```
@@ -43,6 +43,8 @@ build.cmd
        plugins\
          Watt.Plugins.Windows.dll
          Watt.Plugins.BleGatt.dll
+         Watt.Plugin.IncottG24.dll
+         Watt.Plugin.VgnV98Pro.dll
    ```
 
    运行时文件都在 `app\` 下，一级目录只有安装程序、README 和 docs；这样用户不会误双击主程序。

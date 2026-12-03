@@ -50,6 +50,7 @@ namespace Watt.Battery
         private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
         private readonly Timer _timer;
         private readonly Action<string> _log;
+        private readonly PanelComponentService _components;
 
         private IReadOnlyList<PeripheralDevice> _devices = new PeripheralDevice[0];
         private Task _inflight;
@@ -57,14 +58,22 @@ namespace Watt.Battery
         private bool _disposed;
         private bool _isScanning;
 
-        public BatteryService(IReadOnlyList<LoadedPlugin> plugins) : this(plugins, null)
+        public BatteryService(IReadOnlyList<LoadedPlugin> plugins) : this(plugins, null, null)
         {
         }
 
-        public BatteryService(IReadOnlyList<LoadedPlugin> plugins, Action<string> log)
+        public BatteryService(IReadOnlyList<LoadedPlugin> plugins, Action<string> log) : this(plugins, log, null)
+        {
+        }
+
+        /// <param name="components">Optional plugin panel components. They are re-read at the end
+        /// of every scan, so they always update together with the device list.</param>
+        public BatteryService(IReadOnlyList<LoadedPlugin> plugins, Action<string> log,
+            PanelComponentService components)
         {
             _plugins = plugins ?? new LoadedPlugin[0];
             _log = log;
+            _components = components;
             _timer = new Timer(OnTimerTick, null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -139,6 +148,32 @@ namespace Watt.Battery
             }
         }
 
+        /// <summary>
+        /// Raises a scan that is guaranteed to start after this call: a scan already in flight
+        /// is awaited first instead of being shared. Used for the delayed refresh after a panel
+        /// component command, where a reading taken before the command would be stale.
+        /// </summary>
+        public Task RefreshAfterCurrentAsync()
+        {
+            lock (_sync)
+            {
+                if (_disposed) return Task.FromResult(0);
+
+                if (_inflight != null && !_inflight.IsCompleted)
+                {
+                    var previous = _inflight;
+                    return previous.ContinueWith(
+                        delegate { return RefreshAfterCurrentAsync(); },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default).Unwrap();
+                }
+
+                _inflight = Task.Run(() => RefreshCoreAsync(false));
+                return _inflight;
+            }
+        }
+
         private async Task RefreshCoreAsync(bool removeDisconnected)
         {
             try
@@ -147,6 +182,13 @@ namespace Watt.Battery
                 SetScanning(true);
                 var snapshot = await ScanAsync(cancellationToken, removeDisconnected).ConfigureAwait(false);
                 if (!cancellationToken.IsCancellationRequested) ReplaceDevices(snapshot);
+
+                // Panel components follow the host: every scan (timer, manual, or the delayed
+                // one after a command) ends by asking each plugin for its components' data.
+                // Reading after the battery scan keeps a plugin's two code paths off the same
+                // transport at the same time.
+                if (_components != null && !cancellationToken.IsCancellationRequested)
+                    await _components.RefreshAsync(cancellationToken).ConfigureAwait(false);
             }
             catch
             {

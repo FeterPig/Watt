@@ -7,6 +7,324 @@
              SnapsToDevicePixels="True"
              TextOptions.TextFormattingMode="Ideal"
              TextOptions.TextRenderingMode="Grayscale">
+    <UserControl.Resources>
+        <!-- Plugin panel components. Brushes (Component*Brush, Refresh*Brush) are filled in by
+             PanelView.ApplyTheme so every control follows the light/dark theme. -->
+
+        <!-- On/off switch: flat track + knob, monochrome like the rest of the panel. -->
+        <Style x:Key="ComponentSwitchStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Track"
+                                CornerRadius="9"
+                                Background="{DynamicResource ComponentTrackBrush}">
+                            <Ellipse x:Name="Knob"
+                                     Width="12"
+                                     Height="12"
+                                     Margin="3,0"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource ComponentOffKnobBrush}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background"
+                                        Value="{DynamicResource ComponentAccentBrush}" />
+                                <Setter TargetName="Knob" Property="Fill"
+                                        Value="{DynamicResource ComponentKnobBrush}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Small rounded button used by the select (drop-down) and button components. -->
+        <Style x:Key="ComponentPillStyle" TargetType="Button">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MaxWidth" Value="160" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource ComponentTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                CornerRadius="6"
+                                Padding="9,4"
+                                Background="{DynamicResource RefreshHoverBrush}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ComponentTrackBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Slider: 3 px track, filled on the left of a round thumb. -->
+        <Style x:Key="ComponentSliderThumbStyle" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Width="12" Height="18" Background="Transparent">
+                            <Ellipse Width="12"
+                                     Height="12"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource ComponentAccentBrush}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ComponentSliderFilledStyle" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="3"
+                                    CornerRadius="1.5"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource ComponentAccentBrush}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ComponentSliderEmptyStyle" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ComponentSliderStyle" TargetType="Slider">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Border Height="3"
+                                    CornerRadius="1.5"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource ComponentTrackBrush}" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge"
+                                                  Style="{StaticResource ComponentSliderFilledStyle}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge"
+                                                  Style="{StaticResource ComponentSliderEmptyStyle}" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ComponentSliderThumbStyle}" />
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Option menu of a select component. It opens in its own popup, outside this control's
+             resource scope, so PanelView sets its brushes in code instead of DynamicResource. -->
+        <Style x:Key="ComponentMenuStyle" TargetType="ContextMenu">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="4">
+                            <ScrollViewer MaxHeight="264"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Focusable="False">
+                                <StackPanel IsItemsHost="True"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </ScrollViewer>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- BorderBrush carries the highlight colour (set in code together with Foreground). -->
+        <Style x:Key="ComponentMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Chrome"
+                                CornerRadius="5"
+                                Padding="6,5,14,5"
+                                MinWidth="96"
+                                Background="Transparent">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="Check"
+                                           Text="&#xE73E;"
+                                           FontFamily="Segoe Fluent Icons"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"
+                                           Visibility="Hidden" />
+                                <ContentPresenter Grid.Column="1"
+                                                  ContentSource="Header"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One plugin component: label on the left, the control for its kind on the right.
+             Exactly one of the right-hand controls is visible (see ComponentRow). -->
+        <DataTemplate x:Key="ComponentTemplate">
+            <Grid MinHeight="32" Margin="{Binding RowMargin}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Text="{Binding Label}"
+                           Margin="0,0,10,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource ComponentLabelBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+
+                <!-- Text -->
+                <TextBlock Grid.Column="1"
+                           Text="{Binding DisplayText}"
+                           MaxWidth="160"
+                           FontSize="12"
+                           Foreground="{DynamicResource ComponentTextBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="{Binding TextVisibility}" />
+
+                <!-- Toggle -->
+                <ToggleButton Grid.Column="1"
+                              Style="{StaticResource ComponentSwitchStyle}"
+                              IsChecked="{Binding IsOn, Mode=TwoWay}"
+                              IsEnabled="{Binding IsEnabled}"
+                              AutomationProperties.Name="{Binding Label}"
+                              Visibility="{Binding ToggleVisibility}" />
+
+                <!-- Select -->
+                <Button Grid.Column="1"
+                        Style="{StaticResource ComponentPillStyle}"
+                        IsEnabled="{Binding IsEnabled}"
+                        AutomationProperties.Name="{Binding Label}"
+                        Tag="{Binding}"
+                        Click="ComponentSelect_Click"
+                        Visibility="{Binding SelectVisibility}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding DisplayText}"
+                                   MaxWidth="118"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="&#xE70D;"
+                                   FontFamily="Segoe Fluent Icons"
+                                   FontSize="9"
+                                   Margin="6,1,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <!-- Slider -->
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding SliderVisibility}">
+                    <Slider Width="104"
+                            Style="{StaticResource ComponentSliderStyle}"
+                            Minimum="{Binding Minimum}"
+                            Maximum="{Binding Maximum}"
+                            SmallChange="{Binding Step}"
+                            LargeChange="{Binding Step}"
+                            Value="{Binding SliderValue, Mode=TwoWay}"
+                            IsEnabled="{Binding IsEnabled}"
+                            AutomationProperties.Name="{Binding Label}" />
+                    <TextBlock Text="{Binding DisplayText}"
+                               MinWidth="26"
+                               Margin="8,0,0,0"
+                               FontSize="12"
+                               TextAlignment="Right"
+                               Foreground="{DynamicResource ComponentTextBrush}"
+                               VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" />
+                </StackPanel>
+
+                <!-- Button -->
+                <Button Grid.Column="1"
+                        Style="{StaticResource ComponentPillStyle}"
+                        Content="{Binding DisplayText}"
+                        IsEnabled="{Binding IsEnabled}"
+                        AutomationProperties.Name="{Binding Label}"
+                        Tag="{Binding}"
+                        Click="ComponentButton_Click"
+                        Visibility="{Binding ButtonVisibility}" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
     <Grid x:Name="Outer" Margin="22">
         <Border x:Name="Card"
                 Width="288"
@@ -123,6 +441,7 @@
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False">
+                        <StackPanel>
                         <ItemsControl x:Name="DeviceList" Margin="0,0,0,8">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -131,6 +450,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
+                                <StackPanel>
                                 <Grid Height="46">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
@@ -231,10 +551,17 @@
                                         </Button.Template>
                                     </Button>
                                 </Grid>
+
+                                <!-- Components a plugin attached to this device. -->
+                                <ItemsControl ItemsSource="{Binding Components}"
+                                              ItemTemplate="{StaticResource ComponentTemplate}"
+                                              Margin="0,-4,0,6"
+                                              Focusable="False"
+                                              Visibility="{Binding ComponentsVisibility}" />
+                                </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    </ScrollViewer>
 
                     <!-- Empty state: a single line, no icon, no hint copy. -->
                     <TextBlock x:Name="EmptyText"
@@ -281,6 +608,20 @@
                                     Background="{Binding SkeletonBrush, RelativeSource={RelativeSource AncestorType=local:PanelView}}" />
                         </Grid>
                     </StackPanel>
+
+                    <!-- Plugin components that are not tied to a device row. -->
+                    <StackPanel x:Name="ExtraHost" Visibility="Collapsed">
+                        <Border x:Name="ExtraSeparator"
+                                Height="1"
+                                Margin="18,0,18,6"
+                                Background="{DynamicResource ComponentTrackBrush}" />
+                        <ItemsControl x:Name="ExtraList"
+                                      ItemTemplate="{StaticResource ComponentTemplate}"
+                                      Margin="0,0,0,8"
+                                      Focusable="False" />
+                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </Border>

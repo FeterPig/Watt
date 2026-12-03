@@ -16,6 +16,29 @@ namespace Watt.Tests
             runner.Run("preferences/hide, restore and hidden count persist", HideRestorePersist);
             runner.Run("preferences/corrupt preferences file is tolerated", CorruptPreferences);
             runner.Run("preferences/control characters in names are replaced", ControlCharacters);
+            runner.Run("preferences/panel mode defaults to simple and persists", DetailedModePersists);
+        }
+
+        private static void DetailedModePersists()
+        {
+            var path = Path.Combine(TestEnv.UniqueDirectory("prefs"), "devices.json");
+            var preferences = new DevicePreferences(path, null);
+            Assert.False(preferences.DetailedMode, "simple mode by default");
+
+            preferences.DetailedMode = false;
+            Assert.False(File.Exists(path), "setting the current value writes nothing");
+
+            preferences.Hide("bt:01");
+            Assert.False(File.ReadAllText(path).Contains("detailed"),
+                "a file written in simple mode has no mode entry");
+
+            preferences.DetailedMode = true;
+            var reloaded = new DevicePreferences(path, null);
+            Assert.True(reloaded.DetailedMode, "detailed mode reloaded");
+            Assert.Equal(1, reloaded.HiddenCount, "device preferences survive the mode change");
+
+            reloaded.DetailedMode = false;
+            Assert.False(new DevicePreferences(path, null).DetailedMode, "simple mode reloaded");
         }
 
         private static IReadOnlyList<PeripheralDevice> Snapshot()

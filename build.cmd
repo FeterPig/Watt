@@ -33,6 +33,14 @@ for /d %%D in ("%ROOT%\src\Watt.Plugins.*") do (
     if errorlevel 1 goto fail
 )
 
+rem Device plugins live in plugins\<Name>\<Name>.csproj and ship next to the built-in ones.
+for /d %%D in ("%ROOT%\plugins\*") do (
+    if exist "%%~fD\%%~nxD.csproj" (
+        call :build "%%~fD\%%~nxD.csproj"
+        if errorlevel 1 goto fail
+    )
+)
+
 echo [build] staging release folder: %RELEASE%
 if exist "%RELEASE%" rmdir /s /q "%RELEASE%"
 mkdir "%RELEASE%"
@@ -60,6 +68,13 @@ if errorlevel 1 goto fail
 for /d %%D in ("%ROOT%\src\Watt.Plugins.*") do (
     copy /Y "%%~fD\bin\Release\net48\%%~nxD.dll" "%PAYLOAD%\plugins\" >nul
     if errorlevel 1 goto fail
+)
+
+for /d %%D in ("%ROOT%\plugins\*") do (
+    if exist "%%~fD\%%~nxD.csproj" (
+        copy /Y "%%~fD\bin\Release\net48\%%~nxD.dll" "%PAYLOAD%\plugins\" >nul
+        if errorlevel 1 goto fail
+    )
 )
 
 copy /Y "README.md" "%RELEASE%\" >nul

@@ -7,16 +7,24 @@ namespace Watt.Tray
     /// <summary>
     /// Owns the notification-area icon and its minimal native menu. Left click toggles the
     /// floating panel; right click offers only the actions a tray app actually needs:
-    /// open the plugin folder, autostart and quit. All visual styling lives here so no
-    /// second-level menu ever leaks into the floating panel.
+    /// open the plugin folder, autostart, the panel mode and quit. All visual styling lives
+    /// here so no second-level menu ever leaks into the floating panel.
     /// </summary>
     public sealed class TrayController : IDisposable
     {
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _menu;
         private readonly ToolStripMenuItem _autostartItem;
+        private readonly ToolStripMenuItem _detailModeItem;
         private readonly ToolStripMenuItem _restoreHiddenItem;
         private bool _disposed;
+        private bool _darkTaskbar;
+        private bool _noDevices;
+        private int? _fillLevel;
+
+        public const string DefaultTooltip = "Watt";
+        public const string NoDevicesTooltip = "Watt - 未连接任何设备";
+        public const string DetailModeText = "详细模式";
 
         public TrayController()
         {
@@ -25,6 +33,11 @@ namespace Watt.Tray
 
             _autostartItem = new ToolStripMenuItem("开机自启");
             _autostartItem.Click += delegate { Raise(AutostartToggleRequested); };
+
+            // Checked = detailed mode: the panel also shows the controls plugins registered.
+            // Unchecked = simple mode: the panel is the plain battery list.
+            _detailModeItem = new ToolStripMenuItem(DetailModeText);
+            _detailModeItem.Click += delegate { Raise(DetailModeToggleRequested); };
 
             // Accidental clicks on a row's small x button hide a device permanently. This item
             // is the way back without editing devices.json by hand.
@@ -45,6 +58,7 @@ namespace Watt.Tray
             };
             _menu.Items.Add(openPluginsItem);
             _menu.Items.Add(_autostartItem);
+            _menu.Items.Add(_detailModeItem);
             _menu.Items.Add(_restoreHiddenItem);
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(exitItem);
@@ -61,10 +75,25 @@ namespace Watt.Tray
         public event EventHandler Clicked;
         public event EventHandler ExitRequested;
         public event EventHandler AutostartToggleRequested;
+
+        /// <summary>Raised when the user clicks the "详细模式" entry; the app flips the mode
+        /// and reports the new state back through <see cref="SetDetailMode"/>.</summary>
+        public event EventHandler DetailModeToggleRequested;
         public event EventHandler OpenPluginFolderRequested;
         public event EventHandler RestoreHiddenRequested;
 
         public Icon CurrentIcon { get; private set; }
+
+        /// <summary>True while the tray shows the "no device" icon instead of the normal one.</summary>
+        public bool ShowsNoDevicesIcon
+        {
+            get { return _noDevices; }
+        }
+
+        public string Tooltip
+        {
+            get { return _notifyIcon.Text; }
+        }
 
         public void Show(Icon icon, bool autostartEnabled)
         {
@@ -76,8 +105,10 @@ namespace Watt.Tray
         public void ApplyIcon(Icon icon)
         {
             if (icon == null) return;
+            var previous = CurrentIcon;
             CurrentIcon = icon;
             _notifyIcon.Icon = icon;
+            if (previous != null && previous != icon) previous.Dispose();
         }
 
         /// <summary>
@@ -104,6 +135,13 @@ namespace Watt.Tray
             _autostartItem.Checked = enabled;
         }
 
+        /// <summary>Checks the "详细模式" entry in detailed mode, unchecks it in simple mode.</summary>
+        public void SetDetailMode(bool detailed)
+        {
+            if (_disposed) return;
+            _detailModeItem.Checked = detailed;
+        }
+
         /// <summary>Enables the "restore hidden devices" entry only while something is hidden.</summary>
         public void SetRestoreHiddenEnabled(bool enabled)
         {
@@ -117,9 +155,31 @@ namespace Watt.Tray
             _notifyIcon.Text = text.Length > 63 ? text.Substring(0, 63) : text;
         }
 
+        /// <summary>
+        /// Switches between the normal icon and the "no device" icon. The state follows the
+        /// device list of a finished scan: an empty list means nothing is connected. A device
+        /// that is asleep or temporarily unreadable keeps its last-known row in the list, so it
+        /// never triggers the error icon. While a scan is still running an empty list is not
+        /// trusted yet, so the icon does not flash the error state at startup.
+        /// </summary>
+        public void UpdateDeviceState(int deviceCount, bool scanning, int? lowestPercent = null)
+        {
+            if (_disposed) return;
+            if (scanning && deviceCount <= 0) return;
+
+            var noDevices = deviceCount <= 0;
+            int? level = noDevices ? null : (lowestPercent + 24) / 25;
+            if (noDevices == _noDevices && level == _fillLevel) return;
+            _fillLevel = level;
+            _noDevices = noDevices;
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices, _fillLevel));
+            SetTooltip(_noDevices ? NoDevicesTooltip : DefaultTooltip);
+        }
+
         public void SetTheme(bool taskbarLight)
         {
-            ApplyIcon(TrayAssets.LoadTrayIcon(!taskbarLight));
+            _darkTaskbar = !taskbarLight;
+            ApplyIcon(TrayAssets.LoadTrayIcon(_darkTaskbar, _noDevices, _fillLevel));
             _menu.Renderer = new FlatMenuRenderer();
             _menu.BackColor = taskbarLight ? Color.FromArgb(252, 252, 253) : Color.FromArgb(32, 32, 36);
             _menu.ForeColor = taskbarLight ? Color.FromArgb(23, 24, 26) : Color.FromArgb(244, 244, 246);
@@ -131,6 +191,7 @@ namespace Watt.Tray
             _disposed = true;
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
+            if (CurrentIcon != null) CurrentIcon.Dispose();
             _menu.Dispose();
         }
 

@@ -15,9 +15,23 @@ namespace Watt.Tray
     {
         public static Icon LoadTrayIcon(bool darkTaskbar)
         {
-            var icon = LoadEmbedded(darkTaskbar ? "Watt.Assets.tray-dark.ico" : "Watt.Assets.tray-light.ico");
+            return LoadTrayIcon(darkTaskbar, false);
+        }
+
+        /// <summary>
+        /// Loads the tray icon for the given taskbar theme. <paramref name="noDevices"/> selects
+        /// the "no device" mark (battery outline with a cross) shown while nothing is connected.
+        /// </summary>
+        public static Icon LoadTrayIcon(bool darkTaskbar, bool noDevices, int? fillLevel = null)
+        {
+            var ink = darkTaskbar ? Color.White : Color.Black;
+            if (!noDevices && fillLevel.HasValue) return DrawBattery(ink, false, fillLevel);
+            var name = noDevices
+                ? (darkTaskbar ? "Watt.Assets.tray-error-dark.ico" : "Watt.Assets.tray-error-light.ico")
+                : (darkTaskbar ? "Watt.Assets.tray-dark.ico" : "Watt.Assets.tray-light.ico");
+            var icon = LoadEmbedded(name);
             if (icon != null) return icon;
-            return DrawFallback(darkTaskbar ? Color.White : Color.Black);
+            return DrawBattery(ink, noDevices, null);
         }
 
         public static Icon LoadAppIcon()
@@ -42,7 +56,7 @@ namespace Watt.Tray
             }
         }
 
-        private static Icon DrawFallback(Color color)
+        private static Icon DrawBattery(Color color, bool noDevices, int? fillLevel)
         {
             using (var bitmap = new Bitmap(32, 32))
             {
@@ -57,7 +71,19 @@ namespace Watt.Tray
                         pen.EndCap = LineCap.Round;
                         pen.LineJoin = LineJoin.Round;
                         g.DrawRectangle(pen, 6, 8, 19, 15);
-                        g.FillRectangle(cap, 8, 15, 8, 2);
+                        if (noDevices)
+                        {
+                            g.DrawLine(pen, 12, 12, 19, 19);
+                            g.DrawLine(pen, 12, 19, 19, 12);
+                        }
+                        else
+                        {
+                            if (fillLevel.HasValue)
+                            {
+                                if (fillLevel.Value > 0) g.FillRectangle(cap, 9, 11, 3.25f * fillLevel.Value, 9);
+                            }
+                            else g.FillRectangle(cap, 8, 15, 8, 2);
+                        }
                         g.FillRectangle(cap, 26, 13, 2, 5);
                     }
                 }

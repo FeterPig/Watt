@@ -28,6 +28,7 @@ namespace Watt.Tests
             ThemeTests.Register(runner);
             BleGuardTests.Register(runner);
             PluginHostTests.Register(runner);
+            PanelComponentTests.Register(runner);
             UiTests.Register(runner);
             DiagnosticsTests.Register(runner);
             MiscTests.Register(runner);

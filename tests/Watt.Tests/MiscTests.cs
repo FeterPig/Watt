@@ -15,7 +15,7 @@ namespace Watt.Tests
         {
             runner.Run("misc/theme brushes are frozen and glyphs map to kinds", ThemeAndGlyphs);
             runner.Run("misc/floating window wraps the panel without showing", FloatingWindowWrapper);
-            runner.Run("misc/tray menu exposes the restore-hidden entry", TrayMenu);
+            runner.Run("misc/tray menu exposes the restore-hidden and detail-mode entries", TrayMenu);
         }
 
         private static void ThemeAndGlyphs()
@@ -66,7 +66,7 @@ namespace Watt.Tests
                 var menu = (ContextMenuStrip)field.GetValue(tray);
                 Assert.NotNull(menu, "menu created");
 
-                Assert.Equal(5, menu.Items.Count, "open, autostart, restore, separator, exit");
+                Assert.Equal(6, menu.Items.Count, "open, autostart, detail mode, restore, separator, exit");
                 var restore = menu.Items.OfType<ToolStripMenuItem>()
                     .Single(item => item.Text == "恢复已隐藏设备");
                 Assert.False(restore.Enabled, "restore disabled with nothing hidden");
@@ -78,6 +78,20 @@ namespace Watt.Tests
                 var autostart = menu.Items.OfType<ToolStripMenuItem>()
                     .Single(item => item.Text == "开机自启");
                 Assert.True(autostart.Checked, "autostart checkbox state");
+
+                // The mode entry only reports the click; the app decides and sets the check.
+                var detail = menu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == TrayController.DetailModeText);
+                Assert.False(detail.Checked, "simple mode is the default");
+                var toggles = 0;
+                tray.DetailModeToggleRequested += delegate { toggles++; };
+                detail.PerformClick();
+                Assert.Equal(1, toggles, "clicking the entry asks the app to switch the mode");
+                Assert.False(detail.Checked, "the click itself does not change the check");
+                tray.SetDetailMode(true);
+                Assert.True(detail.Checked, "checked in detailed mode");
+                tray.SetDetailMode(false);
+                Assert.False(detail.Checked, "unchecked in simple mode");
 
                 tray.SetTheme(true);
                 tray.SetTheme(false);

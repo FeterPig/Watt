@@ -23,6 +23,7 @@ namespace Watt.Battery
             var devices = new List<PeripheralDevice>();
             var plugins = new List<PluginInfo>();
             var issues = new List<PluginLoadIssue>();
+            var components = new List<PanelComponentSnapshot>();
             string error = null;
             var started = DateTime.UtcNow;
 
@@ -32,8 +33,12 @@ namespace Watt.Battery
                 plugins.AddRange(EnumeratePluginInfo(host));
                 issues.AddRange(host.Issues);
 
-                using (var service = new BatteryService(host.Plugins))
+                using (var panel = new PanelComponentService(host.Plugins, null))
+                using (var service = new BatteryService(host.Plugins, null, panel))
                 {
+                    // Same order as the tray app: plugins register their panel components
+                    // first, the scan then reads the devices and every component's state.
+                    panel.Attach();
                     service.Start();
                     var refresh = service.RefreshAsync(true);
                     var finished = false;
@@ -55,6 +60,7 @@ namespace Watt.Battery
 
                     var snapshot = service.Devices;
                     if (snapshot != null) devices.AddRange(snapshot);
+                    components.AddRange(panel.Components);
                 }
             }
             catch (Exception exception)
@@ -63,7 +69,8 @@ namespace Watt.Battery
             }
 
             var elapsedMs = (int)(DateTime.UtcNow - started).TotalMilliseconds;
-            var written = WriteFileSafely(outputFile, BuildJson(devices, plugins, issues, error, elapsedMs));
+            var written = WriteFileSafely(outputFile,
+                BuildJson(devices, plugins, issues, components, error, elapsedMs));
             return written && string.IsNullOrEmpty(error);
         }
 
@@ -133,7 +140,7 @@ namespace Watt.Battery
         }
 
         private static string BuildJson(List<PeripheralDevice> devices, List<PluginInfo> plugins,
-            List<PluginLoadIssue> issues, string error, int elapsedMs)
+            List<PluginLoadIssue> issues, List<PanelComponentSnapshot> components, string error, int elapsedMs)
         {
             var builder = new StringBuilder();
             builder.Append("{\n  \"devices\": [");
@@ -182,6 +189,27 @@ namespace Watt.Battery
                 builder.Append("\n    {");
                 builder.Append("\"path\": ").Append(JsonString(issues[i].Path)).Append(", ");
                 builder.Append("\"message\": ").Append(JsonString(issues[i].Message));
+                builder.Append('}');
+            }
+            builder.Append("\n  ]");
+
+            // Panel components the plugins registered, with the state of the first read
+            // ("visible": false = registered but the plugin has not reported a state).
+            builder.Append(",\n  \"components\": [");
+            for (var i = 0; i < components.Count; i++)
+            {
+                var component = components[i];
+                if (i > 0) builder.Append(',');
+                builder.Append("\n    {");
+                builder.Append("\"plugin\": ").Append(JsonString(component.PluginId)).Append(", ");
+                builder.Append("\"id\": ").Append(JsonString(component.ComponentId)).Append(", ");
+                builder.Append("\"device\": ").Append(JsonString(component.DeviceId)).Append(", ");
+                builder.Append("\"kind\": ").Append(JsonString(component.Kind.ToString())).Append(", ");
+                builder.Append("\"label\": ").Append(JsonString(component.Label)).Append(", ");
+                builder.Append("\"value\": ").Append(JsonString(component.Value)).Append(", ");
+                builder.Append("\"text\": ").Append(JsonString(component.Text)).Append(", ");
+                builder.Append("\"enabled\": ").Append(component.Enabled ? "true" : "false").Append(", ");
+                builder.Append("\"visible\": ").Append(component.Visible ? "true" : "false");
                 builder.Append('}');
             }
             builder.Append("\n  ]");
